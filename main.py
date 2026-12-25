@@ -18,7 +18,10 @@ def verify(states):
 
 def run(mode, offline=False):
     folder = Path(mkdtemp(prefix=mode+"-", dir=ROOT/"runs"))
-    env = os.environ.copy()
+    env = {k:v for k,v in os.environ.items() if not any(word in k for word in ("KEY","TOKEN","PASSWORD"))}
+    if (ROOT/"runs/browsers").exists():
+        env.setdefault("PLAYWRIGHT_BROWSERS_PATH",str(ROOT/"runs/browsers"))
+        env.setdefault("REPRO_BROWSER","chromium")
     if not (ROOT/"node_modules/playwright").exists():
         local = next(ROOT.parent.glob("outputs/opensource_selection_*/sources/interview-guide/frontend/node_modules/.pnpm/node_modules/playwright"), None)
         if local:
