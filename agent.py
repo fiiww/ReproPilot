@@ -1,5 +1,6 @@
 """Bounded function calling for local regression experiments."""
 import argparse
+import hashlib
 import json
 import os
 import queue
@@ -15,15 +16,15 @@ ACTIONS = ("observe", "submit", "finish")
 GOAL = "核对同一订单连续提交两次后是否仍是一单、占用两盒"
 
 
-def decide(goal, steps, usage):
+def decide(goal, steps, usage, units=2):
     functions = [dict(type="function", function=dict(name=name, description=desc,
                  parameters={"type":"object","properties":{},"additionalProperties":False}))
                  for name,desc in zip(ACTIONS, ["只读回查状态","提交当前测试订单一次","结束并交给独立验证器"])]
     prompt = ("只通过一次工具调用选择下一步，先观察初始状态。按用户要求重复提交同一订单，"
               "目标是两次提交，每次提交自动返回状态。超时只能先观察，不能补发。"
-              "回查为[1,2]时首次写入已确认，此时必须按测试计划第二次submit。"
+              "回查为[1,目标用量]时首次写入已确认，此时必须按测试计划第二次submit。"
               "状态为[订单数,资源占用]。完成两次或状态异常时调用finish。")
-    prompt += " 已提交次数："+str(sum(s["action"]=="submit" for s in steps))+"；本轮允许动作："+str(allowed(steps))+"。无需额外观察。"
+    prompt += " 已提交次数："+str(sum(s["action"]=="submit" for s in steps))+"；本轮允许动作："+str(allowed(steps,units))+"。无需额外观察。"
     payload = dict(model=os.getenv("DEEPSEEK_MODEL","deepseek-flash"),tools=functions,
                    messages=[dict(role="system",content=prompt),dict(role="user",content=goal+"\n"+json.dumps(steps))],
                    thinking={"type":"disabled"},max_tokens=512,temperature=0)
@@ -38,7 +39,7 @@ def decide(goal, steps, usage):
     return calls[0]["function"]["name"]
 
 
-def verify(steps):
+def verify(steps, units=2):
     writes=0
     if not steps or steps[0].get("action")!="observe" or steps[0].get("state")!=[0,0]:
         return "无法判定"
@@ -46,37 +47,49 @@ def verify(steps):
         writes += int(step["action"]=="submit")
         if step.get("state") is None:
             continue
-        if writes==1 and step["state"]!=[1,2]:
+        if writes==1 and step["state"]!=[1,units]:
             return "无法判定"
     if writes!=2 or not steps[-1].get("state"):
         return "无法判定"
-    return "通过" if steps[-1]["state"]==[1,2] else "发现异常"
+    return "通过" if steps[-1]["state"]==[1,units] else "发现异常"
 
 
-def allowed(steps):
+def allowed(steps, units=2):
     if not steps:
         return ["observe"]
     if steps[-1]["state"] is None:
         return ["observe"] if steps[-1]["action"]=="submit" else ["finish"]
     writes=sum(x["action"]=="submit" for x in steps)
-    if writes>=2 or steps[-1]["state"]!=[[0,0],[1,2]][writes]:
+    if writes>=2 or steps[-1]["state"]!=[[0,0],[1,units]][writes]:
         return ["finish"]
     return ["submit","finish"]
 
 
-def experiment(mode, offline=True, model=False, goal=GOAL, replay=None, policy=None):
+def version(target,offline):
+    files=["agent.py","offline.cjs" if offline else "driver.cjs",{"shop":"fixture.html","class":"class.html","artflow":"artflow.cjs"}[target]]
+    if target=="artflow":
+        files.append("../mall/mall-portal/src/main/resources/static/art/studio.html")
+    return {name:hashlib.sha256((ROOT/name).read_bytes()).hexdigest() for name in files}
+
+
+def experiment(mode, offline=True, model=False, goal=GOAL, replay=None, policy=None, target="shop"):
+    if target not in ("shop","class","artflow") or mode not in ("normal","bug","timeout","unknown"):
+        raise ValueError("invalid experiment")
+    if offline and target!="shop": raise ValueError("use --browser")
+    units=1 if target=="class" else 2
+    if target=="class" and goal==GOAL: goal="重复报名两次，只应生成一条报名记录并占一个座位"
     started=time.monotonic()
     (ROOT/"runs").mkdir(exist_ok=True)
     folder=Path(mkdtemp(prefix=mode+"-",dir=ROOT/"runs"))
     steps, usage, decisions = [], [], []
-    report=dict(mode=mode,offline=offline,model=model,goal=goal,steps=steps,tokens=usage,
+    report=dict(target=target,version=version(target,offline),mode=mode,offline=offline,model=model,goal=goal,steps=steps,tokens=usage,
                 decisions=decisions,stop="budget",result="无法判定")
     def save():
         tmp=folder/"trace.tmp"
         tmp.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")
         tmp.replace(folder/"trace.json")
     env={k:v for k,v in os.environ.items() if "KEY" not in k and "TOKEN" not in k and "PASSWORD" not in k}
-    cmd=["node",str(ROOT/("offline.cjs" if offline else "driver.cjs")),mode]
+    cmd=["node",str(ROOT/("offline.cjs" if offline else "driver.cjs")),mode,target]
     if not offline and not (ROOT/"node_modules/playwright").exists():
         pw=next(ROOT.parent.glob("outputs/opensource_selection_*/sources/interview-guide/frontend/node_modules/.pnpm/node_modules/playwright"),None)
         if pw:
@@ -93,14 +106,14 @@ def experiment(mode, offline=True, model=False, goal=GOAL, replay=None, policy=N
         for i in range(7):
             if time.monotonic()-started>90 or sum(usage)>8000:
                 break
-            legal=allowed(steps)
+            legal=allowed(steps,units)
             if policy:
                 action=policy(steps)
             elif replay is not None:
                 action=replay[i] if i<len(replay) else "finish"
             elif model:
                 try:
-                    action=decide(goal,steps,usage)
+                    action=decide(goal,steps,usage,units)
                 except (ValueError,KeyError):
                     decisions.append(dict(error="invalid function call"))
                     if sum("error" in d for d in decisions)>1:
@@ -113,7 +126,7 @@ def experiment(mode, offline=True, model=False, goal=GOAL, replay=None, policy=N
                 report["stop"]="blocked"
                 break
             if action=="finish":
-                report.update(result=verify(steps),stop="finished")
+                report.update(result=verify(steps,units),stop="finished")
                 break
             steps.append(dict(action=action,state=None))
             save()
@@ -124,7 +137,7 @@ def experiment(mode, offline=True, model=False, goal=GOAL, replay=None, policy=N
             state=json.loads(raw)
             if not isinstance(state,list) or len(state)!=2 or not all(type(x) is int and x>=0 for x in state):
                 raise ValueError("invalid observation")
-            if mode=="timeout" and len(steps)==2:
+            if (mode in ("timeout","unknown") and len(steps)==2) or (mode=="unknown" and len(steps)==3):
                 steps[-1]["error"]="simulated lost acknowledgement"
             else:
                 steps[-1]["state"]=state
@@ -148,7 +161,8 @@ def experiment(mode, offline=True, model=False, goal=GOAL, replay=None, policy=N
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
-    p.add_argument("--mode",choices=["normal","bug","timeout"],default="normal")
+    p.add_argument("--target",choices=["shop","class","artflow"],default="shop")
+    p.add_argument("--mode",choices=["normal","bug","timeout","unknown"],default="normal")
     p.add_argument("--browser",action="store_true")
     source=p.add_mutually_exclusive_group()
     source.add_argument("--model",action="store_true")
@@ -158,8 +172,13 @@ if __name__=="__main__":
     plan=None
     if a.replay:
         prev=json.loads(a.replay.read_text(encoding="utf8"))
+        a.target=prev["target"]
+        a.mode=prev["mode"]
+        a.browser=not prev["offline"]
+        if prev.get("version")!=version(a.target,not a.browser):
+            p.error("version mismatch")
         plan=[x["action"] for x in prev["steps"]]
-    result,path=experiment(a.mode,not a.browser,a.model,a.goal,plan)
+    result,path=experiment(a.mode,not a.browser,a.model,a.goal,plan,target=a.target)
     print(result,path)
     raise SystemExit({"通过":0,"发现异常":1,"无法判定":2}[result["result"]])
 

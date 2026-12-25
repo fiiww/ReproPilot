@@ -7,13 +7,23 @@ async function main(){
  try{
   const page=await browser.newPage({viewport:{width:880,height:460}})
   page.setDefaultTimeout(4000)
-  await page.goto(pathToFileURL(path.join(__dirname,'fixture.html')).href+(process.argv[2]==='bug'?'#bug':''))
+  const target=process.argv[3]||'shop'
+  const bug=process.argv[2]==='bug'
+  let adapter
+  if(target==='artflow')adapter=await require('./artflow.cjs')(page,bug)
+  else {
+   await page.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort())
+   await page.goto(pathToFileURL(path.join(__dirname,target==='class'?'class.html':'fixture.html')).href+(bug?'#bug':''))
+  }
   let n=0
   for await(const action of readline.createInterface({input:process.stdin})){
    if(action==='stop')break
    if(++n>7||!['submit','observe'].includes(action))throw Error('invalid step')
-   if(action==='submit')await page.getByRole('button',{name:'提交订单'}).click()
-   const state=await page.evaluate(()=>[Number(document.querySelector('#orders').textContent),Number(document.querySelector('#boxes').textContent)])
+   if(action==='submit'){
+    if(adapter)await adapter.submit()
+    else await page.getByRole('button',{name:target==='class'?'报名课程':'提交订单'}).click()
+   }
+   const state=adapter?await adapter.observe():await page.evaluate(()=>[Number(document.querySelector('#orders').textContent),Number(document.querySelector('#boxes').textContent)])
    await page.screenshot({path:n+'.png'})
    console.log(JSON.stringify(state))
   }
