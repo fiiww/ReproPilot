@@ -41,6 +41,7 @@ def run(mode, offline=False):
         except BrokenPipeError:
             pass
         finally:
+            proc.stdin.close()
             try:
                 proc.wait(timeout=6)
             except subprocess.TimeoutExpired:

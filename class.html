@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>课程报名</title>
+<style>body{margin:10%;font:22px system-ui;color:#153d63}button{padding:12px;font:inherit}</style>
+<h1>周末速写课</h1><p>报名记录 <b id="orders">0</b> · 已占座位 <b id="boxes">0</b></p>
+<button>报名课程</button><span></span>
+<script>
+document.querySelector('button').onclick=()=>{
+ orders.textContent='1'
+ boxes.textContent=location.hash==='#bug'?String(Number(boxes.textContent)+1):'1'
+}
+</script>
