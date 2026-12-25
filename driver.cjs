@@ -11,7 +11,7 @@ async function main(){
   let n=0
   for await(const action of readline.createInterface({input:process.stdin})){
    if(action==='stop')break
-   if(++n>3||!['submit','observe'].includes(action))throw Error('invalid step')
+   if(++n>7||!['submit','observe'].includes(action))throw Error('invalid step')
    if(action==='submit')await page.getByRole('button',{name:'提交订单'}).click()
    const state=await page.evaluate(()=>[Number(document.querySelector('#orders').textContent),Number(document.querySelector('#boxes').textContent)])
    await page.screenshot({path:n+'.png'})
@@ -20,3 +20,4 @@ async function main(){
  }finally{await browser.close()}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
+
