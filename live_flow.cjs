@@ -69,6 +69,12 @@ async function run(){
   let i=0
 
   for await(const line of require('node:readline').createInterface({input:process.stdin})){
+   if(line==='probe'){
+    expected=null
+    await refresh()
+    await snapshot('probe-'+i)
+    continue
+   }
    if(line==='recheck'){
     expected=null
     await refresh()
@@ -77,7 +83,7 @@ async function run(){
    }
    if(line!=='next'||i>=plans.length)break
    const [channel,qty,drop]=plans[i++]
-   expected={channel,qty,drop}
+   expected={channel,qty,drop:drop||(i===1&&process.argv[4]==='lost')}
    receipt=null
    const field=p.getByLabel('渠道订单号')
    await field.locator('..').locator('select').selectOption(channel)

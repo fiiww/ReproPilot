@@ -67,10 +67,16 @@ def check(i,ui,db,initial,first_id,plan=None,known_ids=None):
     return ""
 
 
-def run(events=None, *, demo_fault=False):
+def run(events=None, *, demo_fault=False, proposal=None, lost_first=False):
     from diagnose import differences,diagnosis
     events=[list(e) for e in BASE] if events is None else events
     plan=compile_plan(events)
+    if proposal is not None:
+        from planner import validate,recover
+        if events!=proposal["events"]: raise ValueError("计划已改变")
+        validate(proposal["goal"],events)
+    if lost_first and (proposal is None or demo_fault or events[0][2]):
+        raise ValueError("计划外丢回执需使用首步正常的目标计划")
     known_ids={}
     digest=hashlib.sha256(UI.read_bytes()).hexdigest()
     root=ROOT/"runs"
@@ -84,13 +90,16 @@ def run(events=None, *, demo_fault=False):
         if pw: env.setdefault("REPRO_PW",str(pw))
     steps=[]
     report=dict(injected=demo_fault,events=events,page=digest,steps=steps,result="无法判定")
+    if proposal is not None:
+        report["planner"]=dict(covered=validate(proposal["goal"],events),tokens=int(proposal["tokens"]),
+                              lost_first=lost_first,tools=[])
     db=proc=None
     try:
         db=connect()
         with db.cursor() as c:
             for table in ("flow_order","flow_log","flow_pool","flow_link","studio_booking"):
                 c.execute("SELECT 1 FROM "+table+" LIMIT 0")
-        proc=subprocess.Popen(["node",str(ROOT/"live_flow.cjs"),digest,json.dumps(events),"display" if demo_fault else "none"],cwd=folder,env=env,
+        proc=subprocess.Popen(["node",str(ROOT/"live_flow.cjs"),digest,json.dumps(events),"display" if demo_fault else "lost" if lost_first else "none"],cwd=folder,env=env,
             stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8")
         inbox=queue.Queue()
         def read():
@@ -106,7 +115,12 @@ def run(events=None, *, demo_fault=False):
             if not re.fullmatch(r"RP[0-9a-f]{8}",ui["ref"]): raise ValueError("unexpected ref")
             snapshot=ledger(db,ui["batch"],ui["ref"])
             if not i: initial=(ui["batch"],ui["ref"],snapshot["pool"])
-            reason=check(i,ui,snapshot,initial,first_id,plan,known_ids)
+            effective=plan
+            unexpected=bool(i and proposal and ui.get("receipt",{}).get("dropped") and not plan[i-1]["drop"])
+            if unexpected:
+                effective=list(plan)
+                effective[i-1]=dict(plan[i-1],drop=True)
+            reason=check(i,ui,snapshot,initial,first_id,effective,known_ids)
             target=plan[i-1] if i else dict(total=0,orders=[])
             diff=differences(ui,snapshot,target)
             reason=reason or ("读取结果偏离预期" if diff else "")
@@ -123,6 +137,25 @@ def run(events=None, *, demo_fault=False):
                     report["recheck"]=dict(ui=again,db=db2,diff=second)
                     report["diagnosis"]=diagnosis(diff,second)
                 break
+            if unexpected:
+                audit=report["planner"]
+                audit["interrupted_at"]=i
+                def read_db():
+                    fresh=ledger(db,ui["batch"],ui["ref"])
+                    audit["ledger"]=fresh
+                    return fresh==snapshot
+                def read_page():
+                    print("probe",file=proc.stdin,flush=True)
+                    fresh=json.loads(inbox.get(timeout=30))
+                    audit["refresh"]=fresh
+                    return fresh==ui
+                resumed=recover(dict(step=i,channel=events[i-1][0],qty=events[i-1][1],
+                                     rows=ui["rows"],remaining=ui["view"]),
+                                dict(ledger=read_db,refresh=read_page),audit["tools"])
+                audit["resumed"]=resumed
+                if not resumed:
+                    report["reason"]="回执丢失后证据不足，已停止"
+                    break
             known_ids.update({o[1]:o[0] for o in snapshot["orders"]})
             if i==1: first_id=snapshot["orders"][0][0]
         else:

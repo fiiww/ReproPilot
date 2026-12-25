@@ -45,6 +45,19 @@ def render(folder):
             '<div>'+escape(t)+'</div>' for t in lines[3:])+'</section>'
         if "recheck" in data:
             evidence+='<a href="recheck.png">查看回查截图</a>'
+    if "planner" in data:
+        meta=data["planner"]
+        costs=meta["tokens"]+sum(t["tokens"] for t in meta["tools"])
+        notes=["计划检查 · "+"、".join(meta["covered"])+f"　/　{costs} tokens"]
+        if meta["lost_first"]: notes.append("演练 · 浏览器在首步丢弃响应")
+        if "interrupted_at" in meta:
+            notes.append("冻结写入后，模型选择的工具")
+            for tool in meta["tools"]:
+                label={"ledger":"核对数据库","refresh":"刷新页面和查询接口","stop":"停止"}[tool["tool"]]
+                notes.append(label+(" · 一致" if tool.get("matched") else " · 未确认"))
+            notes.append("已恢复原计划" if meta.get("resumed") else "未恢复写入")
+        evidence+='<section style="padding:16px;background:#e1eee6;margin-top:12px">'+'<br>'.join(map(escape,notes))+'</section>'
+        lines.extend(notes)
     lines+=["","## 实际执行记录"]+[f"{i}. {s['name']} [截图]({i}.png)" for i,s in enumerate(data["steps"])]
     lines+=["","[完整计划](plan.json) · [证据](trace.json)"]
     (folder/"issue.md").write_text("\n\n".join(lines),encoding="utf8")
