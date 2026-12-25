@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>ReproPilot 本地实验</title>
+<style>body{font:18px system-ui;color:#17344b;background:#edf2f5;margin:7% auto;width:80%}main{padding:32px;background:white;border-radius:20px}button{border:none;background:#10645c;color:white;border-radius:8px;padding:13px 24px;font:inherit}b{font-size:36px;margin-right:30px}small{letter-spacing:2px;color:#12675b}</style>
+<main><small>REPROPILOT　/　模拟预售</small><h2>网店订单 A123　·　2 件</h2>
+<p>订单数 <b id="orders">0</b>包装盒占用 <b id="boxes">0</b></p>
+<button>提交订单</button> <span>等待提交</span></main>
+<script>
+document.querySelector('button').onclick=()=>{
+ const first=orders.textContent==='0'
+ orders.textContent='1'
+ if(first||location.hash==='#bug')boxes.textContent=String(Number(boxes.textContent)+2)
+ document.querySelector('span').textContent='提交成功'
+}
+</script>
