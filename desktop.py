@@ -127,6 +127,41 @@ def run():
         path=ROOT/"runs"/(name+".html")
         if path.exists():
             ttk.Button(footer,text=title,command=lambda p=path:webbrowser.open(p.as_uri())).pack(side="right")
+    def reconcile():
+        from lookup import lookup
+        win=tk.Toplevel(app)
+        win.title("ArtFlow · 本地只读核对")
+        frame=ttk.Frame(win,padding=20)
+        frame.pack()
+        ttk.Label(frame,text="只查本机教学库，不重发订单，不调用模型。").pack(anchor="w")
+        inputs=[]
+        for label in ("团号","渠道","外部单号","件数"):
+            ttk.Label(frame,text=label).pack(anchor="w",pady=3)
+            field=ttk.Combobox(frame,values=["网店","直播间"],state="readonly") if label=="渠道" else ttk.Entry(frame)
+            if label=="渠道": field.current(0)
+            field.pack(fill="x")
+            inputs.append(field)
+        answer=tk.StringVar()
+        def show(job):
+            if not job.done():
+                win.after(100,show,job)
+                return
+            button.config(state="normal")
+            try: answer.set(job.result())
+            except ValueError as exc: answer.set(str(exc))
+            except Exception: answer.set("无法核对，请检查本地 MySQL、配置和 PyMySQL。")
+        def query():
+            batch,channel,ref,qty=[field.get().strip() for field in inputs]
+            if not batch.isdecimal() or not qty.isdecimal() or max(len(batch),len(qty))>18:
+                answer.set("团号和件数需为正整数")
+                return
+            button.config(state="disabled")
+            answer.set("核对中…")
+            show(pool.submit(lookup,int(batch),"shop" if channel=="网店" else "live",ref,int(qty)))
+        button=ttk.Button(frame,text="核对订单",command=query)
+        button.pack(pady=12)
+        ttk.Label(frame,textvariable=answer,wraplength=410).pack()
+    ttk.Button(box,text="ArtFlow · 只读核对已有订单",command=reconcile).pack(anchor="w",pady=8)
     app.mainloop()
     pool.shutdown(wait=False)
 
