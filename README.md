@@ -2,6 +2,23 @@
 
 服务开发和测试人员。收到一条反馈时，回答哪些操作能让问题出现、哪一步开始偏离预期、哪些证据支持下一步排查。准备发布时，可在已知路径上补充边界检查。修复后重放同一份计划，比较结果。使用者可以拿到可复跑的计划、截图和缺陷记录。
 
+## V1.6 · 任务管理的状态回归
+
+启动 start.cmd，默认进入任务管理。也可以单独运行 python todo_ui.py。点「执行当前计划」验证正常清理，再点「演练数据丢失」比较相同界面下的保存结果。任务管理可独立使用，不需要 mall、数据库或教学账号。
+
+使用 [Playwright 的 TodoMVC 测试演示应用](https://demo.playwright.dev/todomvc/)，首次运行下载五个固定版本文件，核对摘要后缓存在 runs/todo。上游文件变更会停止执行。应用在隔离的 Chromium 临时上下文运行，拦截网络，仅提供缓存文件。不访问个人任务、生产站点或已有浏览器资料。演练在清理完成后人为清空临时存储，不能据此认定上游存在缺陷。
+
+需要 Python 3.11+、Node.js 20+、Playwright 和 Chromium。新环境在项目目录执行 npm install 和 npm run setup。独立部署只需 todo.py、todo.cjs、todo_ui.py、model_client.py 和安装 Playwright 所用的 package.json，或用 REPRO_PW 指定本机 Playwright。
+
+~~~powershell
+python todo.py
+python todo.py --loss
+python todo.py --goal "编辑未完成任务后刷新，检查改名是否保存"
+python todo.py --replay runs/实际目录/plan.json
+~~~
+
+本地样例和回放无需模型。目标模式使用 DEEPSEEK_API_KEY，发送目标文本并计费。计划最多 14 步，限预定义任务、编辑、完成切换、筛选、清理和刷新。模型设计路径，Python 状态机独立预测数据。比较筛选状态、可见记录和 localStorage，遇到偏差提前停止。报告、轨迹、截图和可复跑计划保存在 runs/todo-*。退出码 0 表示符合预期，1 表示发现偏差，2 表示运行未完成（驱动运行阶段）。不支持任意未适配网站。
+
 ## V1.5 · 从测试目标开始
 
 打开 start.cmd → ArtFlow · 从反馈复现故障，替换输入框中的样例，输入「检查网店订单重复提交会不会多扣包装盒，同号改量能否被拒绝」，点「按目标设计测试」。检查生成的渠道、件数、顺序和预期。可选「演练首步意外丢回执」。点击执行会写入本地教学数据，具体环境见 V1.2。

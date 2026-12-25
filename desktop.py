@@ -14,8 +14,15 @@ MODES={"正常":"normal","重复占用":"bug","首次响应丢失":"timeout","�
 def run():
     app=tk.Tk()
     app.title("ReproPilot  /  回归实验室")
-    app.geometry("790x625")
-    box=ttk.Frame(app,padding=24)
+    app.geometry("850x695")
+    from todo_ui import build
+    tabs=ttk.Notebook(app)
+    tabs.pack(fill="both",expand=True)
+    tasks=ttk.Frame(tabs)
+    previous=ttk.Frame(tabs)
+    tabs.add(tasks,text="  任务管理 · TodoMVC  ")
+    tabs.add(previous,text="  交易与预约 · ArtFlow  ")
+    box=ttk.Frame(previous,padding=24)
     box.pack(fill="both",expand=True)
     ttk.Label(box,text="重复提交验证",font=("Microsoft YaHei",20,"bold")).pack(anchor="w")
     ttk.Label(box,text="仅操作隔离页面。启用模型后，任务和状态将发送至 DeepSeek 并消耗 API 额度。").pack(anchor="w",pady=10)
@@ -166,6 +173,7 @@ def run():
     tools.pack(fill="x",pady=8)
     ttk.Button(tools,text="ArtFlow · 只读核对已有订单",command=reconcile).pack(side="left")
     ttk.Button(tools,text="ArtFlow · 从反馈复现故障",command=lambda:open_incident(app,pool)).pack(side="left",padx=8)
+    build(tasks,pool)
     app.mainloop()
     pool.shutdown(wait=False)
 
