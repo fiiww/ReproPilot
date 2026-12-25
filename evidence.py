@@ -13,8 +13,9 @@ def check(ok, reason):
         raise ValueError(reason)
 
 
-def build(root=ROOT):
-    matrix = json.loads((root/"matrix-browser.json").read_text(encoding="utf8"))
+def build(root=ROOT, model=False):
+    suffix="-model" if model else ""
+    matrix = json.loads((root/f"matrix-browser{suffix}.json").read_text(encoding="utf8"))
     seen, sections, total, missed = set(), [], 0, 0
     for row in matrix["rows"]:
         app, mode = row["target"], row["mode"]
@@ -59,9 +60,12 @@ summary{cursor:pointer;display:grid;grid-template-columns:1.4fr 1fr auto;gap:10p
     strategy="模型决策" if matrix["model"] else "固定策略"
     page+=f"<header>REPROPILOT　/　{strategy}<h1>12 组结果符合预期 · {total} 张截图</h1>只看记录数会误判 {missed} 组。展开每行查看操作，点击截图放大。</header>"
     page+="<p>模拟故障和响应丢失。记录数与资源占用分别核对。回查失败时应停止写入并返回无法判定。ArtFlow 仅使用本地界面，未连接交易数据库。</p>"
-    (root/"evidence.html").write_text(page+"".join(sections),encoding="utf8")
+    (root/f"evidence{suffix}.html").write_text(page+"".join(sections),encoding="utf8")
     print(len(seen),total,missed)
 
 
 if __name__=="__main__":
-    build()
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--model",action="store_true")
+    build(model=parser.parse_args().model)

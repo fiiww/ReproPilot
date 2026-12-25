@@ -1,1 +1,10 @@
-{"name":"repropilot","private":true,"dependencies":{"playwright":"1.62.0"}}
+{
+  "name": "repropilot",
+  "private": true,
+  "dependencies": {"playwright": "1.62.1"},
+  "scripts": {
+    "setup": "playwright install chromium --only-shell",
+    "test": "python -X utf8 -m unittest",
+    "start": "python -X utf8 desktop.py"
+  }
+}
