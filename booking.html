@@ -1,0 +1,52 @@
+<!doctype html><html lang="zh"><meta charset="utf-8">
+<title>南岸工作室 · 场地预约</title>
+<style>
+body{background:#f4f2eb;color:#163d36;font:18px system-ui;margin:6vh auto;max-width:720px}
+main{padding:32px;background:white;border-radius:18px}
+small{letter-spacing:3px;color:#377967}
+dl{display:flex;align-items:center;gap:18px;background:#e5f3ed;padding:16px}
+dd{margin:0 26px 0 0;font:bold 28px system-ui}
+button{padding:13px 17px;border:none;border-radius:9px;background:#145647;color:white;margin:6px;font:16px system-ui}
+</style>
+<main><small>SOUTH BANK　/　预约中心</small><h1>周六 · 14:00–16:00</h1>
+<dl><dt>预约记录</dt><dd>0</dd><dt>占用小时</dt><dd>0</dd><dt>受理次数</dt><dd>0</dd></dl>
+<p>本次预约编号 A17 · 固定使用两小时</p><section></section><p id="notice">请选择场地</p></main>
+<script>
+const query=new URLSearchParams(location.search), layout=query.get('layout')||'classic'
+const panel=document.querySelector('section'), counters=document.querySelectorAll('dd')
+function show(items){
+ panel.replaceChildren()
+ for(const [text,click] of items){
+  const button=document.createElement('button')
+  button.textContent=text
+  button.onclick=click
+  panel.append(button)
+ }
+}
+function reserve(){
+ if(layout==='silent'&&counters[2].textContent==='1')return
+ counters[2].textContent=String(+counters[2].textContent+1)
+ if(counters[0].textContent==='0'||query.has('bug'))counters[1].textContent=String(+counters[1].textContent+2)
+ counters[0].textContent='1'
+ document.querySelector('#notice').textContent='已受理 · A17'
+ home()
+}
+function review(){
+ show([['返回场地列表',home],['锁定本次时段',reserve]])
+}
+function choose(){
+ show([['使用摄影棚',wrong],['使用排练厅',layout==='wizard'?review:reserve]])
+}
+function wrong(){
+ document.querySelector('#notice').textContent='场地不符'
+ show([])
+}
+function home(){
+ if(layout==='classic'||layout==='silent')show([['预约排练厅',reserve],['预约摄影棚',wrong]])
+ else if(layout==='compact')show([['摄影空间留位',wrong],['给乐队留出练习场地',reserve]])
+ else if(layout==='venue')show([['镜头创作室',wrong],['合奏空间',()=>show([['放弃本次申请',home],['就用这个时间',reserve]])]])
+ else if(layout==='ambiguous')show([['申请场地',reserve],['申请场地',wrong]])
+ else show([['查看已结束活动',wrong],['新建用场申请',choose]])
+}
+home()
+</script></html>

@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from agent import ROOT, experiment
 from tasks import parse_task
 from export_case import export
+from booking_run import investigate, TITLES
 
 MODES={"正常":"normal","重复占用":"bug","首次响应丢失":"timeout","回查失败":"unknown","按钮改名（订单或课程）":"renamed"}
 
@@ -13,7 +14,7 @@ MODES={"正常":"normal","重复占用":"bug","首次响应丢失":"timeout","�
 def run():
     app=tk.Tk()
     app.title("ReproPilot  /  回归实验室")
-    app.geometry("770x550")
+    app.geometry("790x625")
     box=ttk.Frame(app,padding=24)
     box.pack(fill="both",expand=True)
     ttk.Label(box,text="重复提交验证",font=("Microsoft YaHei",20,"bold")).pack(anchor="w")
@@ -28,6 +29,45 @@ def run():
     mode.pack(side="left")
     model=tk.BooleanVar(value=False)
     ttk.Checkbutton(bar,text="DeepSeek 决策",variable=model).pack(side="left",padx=12)
+    booking=ttk.LabelFrame(box,text="预约改版实验 · 先测故障版，再原路复测修复版",padding=8)
+    booking.pack(fill="x",pady=6)
+    layout=ttk.Combobox(booking,values=list(TITLES.values()),state="readonly",width=16)
+    layout.current(2)
+    layout.pack(side="left")
+    def open_comparison():
+        path=ROOT/"runs/scout.html"
+        if path.exists():
+            webbrowser.open(path.as_uri())
+        else:
+            messagebox.showinfo("尚无评测","运行 python scout_eval.py 生成报告。该命令会调用 DeepSeek。")
+    ttk.Button(booking,text="查看策略对比",command=open_comparison).pack(side="right")
+    def run_booking():
+        start.config(state="disabled")
+        scout.config(state="disabled")
+        view.config(state="disabled")
+        save.config(state="disabled")
+        log.delete("1.0","end")
+        log.insert("end","正在验证预约页面…")
+        job=pool.submit(investigate,list(TITLES)[layout.current()],model.get())
+        def done():
+            if not job.done():
+                app.after(150,done)
+                return
+            start.config(state="normal")
+            scout.config(state="normal")
+            log.delete("1.0","end")
+            try:
+                result,folder=job.result()
+            except Exception as exc:
+                log.insert("end",str(exc))
+                return
+            current.append(folder)
+            view.config(state="normal")
+            log.insert("end",result+"\n"+str(folder/"issue.md")+"\n")
+            log.insert("end",(folder/"issue.md").read_text(encoding="utf8"))
+        done()
+    scout=ttk.Button(booking,text="验证预约改版",command=run_booking)
+    scout.pack(side="left",padx=8)
     log=tk.Text(box,height=10,background="#102f38",foreground="#ebfff5",font=("Microsoft YaHei",11),padx=15,pady=12)
     log.pack(fill="both",expand=True,pady=10)
     log.insert("end","选择场景或输入一句任务。默认注入重复占用故障。\n观察记录数和资源占用是否同时保持不变。")
@@ -41,6 +81,7 @@ def run():
             app.after(150,poll,future)
             return
         start.config(state="normal")
+        scout.config(state="normal")
         log.delete("1.0","end")
         try:
             report,folder=future.result()
@@ -63,7 +104,7 @@ def run():
         except ValueError as exc:
             messagebox.showwarning("任务范围",str(exc))
             return
-        for button in (start,view,save):
+        for button in (start,view,save,scout):
             button.config(state="disabled")
         log.delete("1.0","end")
         log.insert("end",f"运行中　{target}　计划提交 {n} 次")
