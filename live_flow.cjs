@@ -45,17 +45,36 @@ async function run(){
   await click(p.locator('#create'))
   batch=Number(await p.inputValue('#batch'))
   if(!Number.isSafeInteger(batch)||batch<1)throw Error('batch creation failed')
+  let view=null
+  const refresh=async()=>{
+   const pending=p.waitForResponse(r=>new URL(r.url()).pathname==='/studio/'+batch+'/view')
+   await click(p.locator('#view'))
+   const data=await (await pending).json()
+   if(Number(data.id)!==batch||!data.pool)throw Error('missing pool')
+   view=[data.pool.boxesLeft,data.pool.minutesLeft]
+  }
+  await refresh()
   const snapshot=async i=>{
+   if(process.argv[4]==='display'&&(i===2||i==='recheck')){
+    await p.locator('.grid div').filter({hasText:'剩余包装盒'}).locator('strong')
+      .evaluate(el=>{el.textContent=(parseInt(el.textContent)-2)+' 个'})
+   }
    const left=async name=>parseInt(await p.locator('.grid div').filter({hasText:name}).locator('strong').innerText())
    const rows=await p.locator('#result tr').filter({hasText:ref}).count()
    const boxes=await left('剩余包装盒'),minutes=await left('剩余工时')
    await p.screenshot({path:i+'.png',fullPage:true})
-   console.log(JSON.stringify({batch,ref,rows,boxes,minutes,receipt}))
+   console.log(JSON.stringify({batch,ref,rows,boxes,minutes,receipt,view}))
   }
   await snapshot(0)
   let i=0
 
   for await(const line of require('node:readline').createInterface({input:process.stdin})){
+   if(line==='recheck'){
+    expected=null
+    await refresh()
+    await snapshot('recheck')
+    break
+   }
    if(line!=='next'||i>=plans.length)break
    const [channel,qty,drop]=plans[i++]
    expected={channel,qty,drop}
@@ -68,7 +87,7 @@ async function run(){
    expected=null
    if(!receipt)throw Error('import did not reach server')
    await p.screenshot({path:i+'-response.png',fullPage:true})
-   await click(p.locator('#view'))
+   await refresh()
    await snapshot(i)
   }
  }finally{await browser.close()}

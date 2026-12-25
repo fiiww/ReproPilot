@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import messagebox
 import webbrowser
-from incident import SAMPLE,extract,preview
+from incident import SAMPLE,extract,preview,explore
 from live_flow import run
 
 
@@ -80,12 +80,24 @@ def open_incident(parent,pool):
         view.config(state="normal")
         status.config(text=f"验收{report['result']} · "+report.get("reason","请查看报告。再次运行需重新预览。"))
 
+    def extend_plan():
+        if not plan:
+            status.config(text="请先生成计划或加载样例。")
+            return
+        more=explore(plan)
+        n=len(more)-len(plan)
+        if n:
+            ready(more,f"已在原计划后添加 {n} 项边界检查")
+        else:
+            status.config(text="已覆盖可添加的检查，或达到六步及容量上限。")
+
     def launch():
         if plan and text.get("1.0","end").strip()==approved.get() and messagebox.askokcancel("运行本地复现","将在本机 ArtFlow 创建三个教学账号、一个新团及测试订单，并保留数据。继续吗？",parent=win):
             submit(run,list(plan),finish,"正在执行并核对 MySQL，请等待…")
 
     generate=button(bar,"用 DeepSeek 生成计划",describe)
     demo=button(bar,"加载本地样例",sample)
+    button(bar,"补充边界检查",extend_plan)
     execute=button(actions,"在教学库执行",launch)
     view=button(actions,"查看最近报告",lambda:webbrowser.open(reports[-1].as_uri()))
     for b in (execute,view): b.config(state="disabled")

@@ -67,7 +67,8 @@ def check(i,ui,db,initial,first_id,plan=None,known_ids=None):
     return ""
 
 
-def run(events=None):
+def run(events=None, *, demo_fault=False):
+    from diagnose import differences,diagnosis
     events=[list(e) for e in BASE] if events is None else events
     plan=compile_plan(events)
     known_ids={}
@@ -82,14 +83,14 @@ def run(events=None):
         pw=next(ROOT.parent.glob("outputs/opensource_selection_*/sources/interview-guide/frontend/node_modules/.pnpm/node_modules/playwright"),None)
         if pw: env.setdefault("REPRO_PW",str(pw))
     steps=[]
-    report=dict(events=events,page=digest,steps=steps,result="无法判定")
+    report=dict(injected=demo_fault,events=events,page=digest,steps=steps,result="无法判定")
     db=proc=None
     try:
         db=connect()
         with db.cursor() as c:
             for table in ("flow_order","flow_log","flow_pool","flow_link","studio_booking"):
                 c.execute("SELECT 1 FROM "+table+" LIMIT 0")
-        proc=subprocess.Popen(["node",str(ROOT/"live_flow.cjs"),digest,json.dumps(events)],cwd=folder,env=env,
+        proc=subprocess.Popen(["node",str(ROOT/"live_flow.cjs"),digest,json.dumps(events),"display" if demo_fault else "none"],cwd=folder,env=env,
             stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8")
         inbox=queue.Queue()
         def read():
@@ -106,17 +107,29 @@ def run(events=None):
             snapshot=ledger(db,ui["batch"],ui["ref"])
             if not i: initial=(ui["batch"],ui["ref"],snapshot["pool"])
             reason=check(i,ui,snapshot,initial,first_id,plan,known_ids)
-            steps.append(dict(name=name,ui=ui,db=snapshot,reason=reason))
+            target=plan[i-1] if i else dict(total=0,orders=[])
+            diff=differences(ui,snapshot,target)
+            reason=reason or ("读取结果偏离预期" if diff else "")
+            steps.append(dict(name=name,ui=ui,db=snapshot,reason=reason,diff=diff))
             print(i,name,ui,snapshot,reason,flush=True)
             if reason:
-                report.update(result="核对失败",reason=reason)
+                report.update(result="核对失败",reason=reason,failed_at=i)
+                report["diagnosis"]=diagnosis(diff,None)
+                print("recheck",file=proc.stdin,flush=True)
+                again=json.loads(inbox.get(timeout=30))
+                db2=ledger(db,ui["batch"],ui["ref"])
+                if (again["batch"],again["ref"],db2["pool"])==initial:
+                    second=differences(again,db2,target)
+                    report["recheck"]=dict(ui=again,db=db2,diff=second)
+                    report["diagnosis"]=diagnosis(diff,second)
                 break
             known_ids.update({o[1]:o[0] for o in snapshot["orders"]})
             if i==1: first_id=snapshot["orders"][0][0]
         else:
             report["result"]="通过"
     except Exception as exc:
-        report["reason"]=type(exc).__name__
+        report["error"]=type(exc).__name__
+        report.setdefault("reason",report["error"])
     finally:
         if proc:
             try:

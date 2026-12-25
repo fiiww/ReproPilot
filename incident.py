@@ -34,6 +34,27 @@ def compile_plan(events):
     return result
 
 
+def explore(events):
+    """Append missing boundary cases without changing the original incident."""
+    compile_plan(events)
+    result=[e.copy() for e in events]
+    first={}
+    for channel,qty,_ in events:
+        first.setdefault(channel,qty)
+    candidates=[]
+    for channel,qty in first.items():
+        values=[q for c,q,_ in events if c==channel]
+        if values.count(qty)==1:
+            candidates.append([channel,qty,False])
+        if len(set(values))==1:
+            candidates.append([channel,qty+1 if qty<8 else 7,False])
+    if len(first)==1 and sum(first.values())<8:
+        candidates.append(["live" if "shop" in first else "shop",1,False])
+    result.extend(candidates[:6-len(result)])
+    compile_plan(result)
+    return result
+
+
 def preview(events):
     return "\n".join(f"{i}  {s['name']} → HTTP {s['status']}，占用 {s['total']} 盒 / {15*s['total']} 分钟"
                      for i,s in enumerate(compile_plan(events),1))
