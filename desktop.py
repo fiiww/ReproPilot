@@ -161,7 +161,11 @@ def run():
         button=ttk.Button(frame,text="核对订单",command=query)
         button.pack(pady=12)
         ttk.Label(frame,textvariable=answer,wraplength=410).pack()
-    ttk.Button(box,text="ArtFlow · 只读核对已有订单",command=reconcile).pack(anchor="w",pady=8)
+    from incident_ui import open_incident
+    tools=ttk.Frame(box)
+    tools.pack(fill="x",pady=8)
+    ttk.Button(tools,text="ArtFlow · 只读核对已有订单",command=reconcile).pack(side="left")
+    ttk.Button(tools,text="ArtFlow · 从反馈复现故障",command=lambda:open_incident(app,pool)).pack(side="left",padx=8)
     app.mainloop()
     pool.shutdown(wait=False)
 

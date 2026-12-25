@@ -3,6 +3,10 @@ const {chromium}=require(process.env.REPRO_PW||'playwright')
 const crypto=require('node:crypto')
 const origin='http://127.0.0.1:8085'
 async function run(){
+ const plans=JSON.parse(process.argv[3])
+ if(!Array.isArray(plans)||plans.length<2||plans.length>6||
+    !plans.every(e=>Array.isArray(e)&&e.length===3&&['shop','live'].includes(e[0])&&
+      Number.isInteger(e[1])&&e[1]>0&&e[1]<=8&&typeof e[2]==='boolean'))throw Error('invalid plan')
  const browser=await chromium.launch({headless:true,channel:process.env.REPRO_BROWSER==='msedge'?'msedge':undefined})
  try{
   const context=await browser.newContext({serviceWorkers:'block',viewport:{width:1280,height:900}})
@@ -50,7 +54,7 @@ async function run(){
   }
   await snapshot(0)
   let i=0
-  const plans=[['shop',2,true],['shop',2,false],['shop',3,false],['live',1,false]]
+
   for await(const line of require('node:readline').createInterface({input:process.stdin})){
    if(line!=='next'||i>=plans.length)break
    const [channel,qty,drop]=plans[i++]
