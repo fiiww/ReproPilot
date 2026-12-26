@@ -1,0 +1,20 @@
+name: Agent regression
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements-hub.txt
+      - run: python -m unittest evalhub.test_hub
+      - run: python -m evalhub.cli examples/hub/baseline.jsonl examples/hub/corrected.jsonl
+      - name: Known regression must fail
+        run: |
+          result=0
+          python -m evalhub.cli examples/hub/baseline.jsonl examples/hub/regression.jsonl || result=$?
+          test "$result" = 1

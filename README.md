@@ -1,4 +1,19 @@
-# ReproPilot · 业务故障复现与回归验证助手
+# ReproPilot · Agent 工具调用评测与故障复现
+
+修改提示词、工具策略或审批流程后，开发者可以导入两个版本的执行轨迹，定位同一决策点上的退步，查看证据并导出回归题。独立运行，无需 ArtFlow。
+
+**[工作台使用说明](WORKBENCH.md)** · Windows 已安装依赖时双击 `workbench.cmd`，点击合成示例或导入两份 JSONL。默认离线运行。可选 DeepSeek 续答和模型复核需要批准。
+
+```powershell
+python -m pip install -r requirements-hub.txt
+python -m evalhub.calendar_demo
+python -m evalhub.cli runs/calendar-example/a.jsonl runs/calendar-example/b.jsonl
+python -m evalhub --open
+```
+
+日历案例在 SQLite 里模拟创建成功后丢失回执。直接重试产生两场会议，先回查只产生一场。下方保留原有浏览器复现与重放工具的使用说明。
+
+## 业务故障复现与回归验证助手
 
 服务开发和测试人员。收到一条反馈时，回答哪些操作能让问题出现、哪一步开始偏离预期、哪些证据支持下一步排查。准备发布时，可在已知路径上补充边界检查。修复后重放同一份计划，比较结果。使用者可以拿到可复跑的计划、截图和缺陷记录。
 

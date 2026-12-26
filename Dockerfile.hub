@@ -1,0 +1,7 @@
+FROM python:3.13-slim
+WORKDIR /app
+COPY requirements-hub.txt .
+RUN pip install --no-cache-dir -r requirements-hub.txt && useradd -m hub && mkdir -p runs/hub && chown hub runs/hub
+COPY evalhub/ evalhub/
+USER hub
+CMD ["python","-B","-m","uvicorn","evalhub.server:make","--factory","--host","0.0.0.0","--port","8765","--no-access-log"]

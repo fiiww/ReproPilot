@@ -1,0 +1,6 @@
+**
+!requirements-hub.txt
+!evalhub/
+!evalhub/*.py
+!evalhub/index.html
+evalhub/__pycache__/
