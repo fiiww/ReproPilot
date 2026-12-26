@@ -1,13 +1,19 @@
 const {chromium}=require(process.env.REPRO_PW||'playwright')
 const assert=require('node:assert/strict')
 async function test(){
- const browser=await chromium.launch()
+ const browser=await chromium.launch({args:[
+   '--disable-background-networking','--disable-component-update','--disable-sync',
+   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+   '--proxy-server=http://127.0.0.1:1','--proxy-bypass-list=127.0.0.1'
+ ]})
  try{
   const page=await browser.newPage({viewport:{width:1280,height:820}})
+  const origin='http://127.0.0.1:'+process.argv[2]
+  await page.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort())
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(9000)
-  await page.goto('http://127.0.0.1:'+process.argv[2])
+  await page.goto(origin)
   await page.fill('#key',process.env.RP_TEST_TOKEN)
   await page.click('#enter')
   await page.click('#example')
@@ -31,6 +37,12 @@ async function test(){
   await page.click('#submit')
   await page.locator('#upload').waitFor({state:'hidden'})
   assert.equal(await page.locator('#suites option').count(),2)
+  await page.evaluate(()=>new Promise((resolve,reject)=>{
+    if(socket.readyState!==WebSocket.OPEN)return reject(new Error('WebSocket unavailable'))
+    socket.addEventListener('close',e=>e.wasClean?resolve():reject(new Error('unclean WebSocket close '+e.code)),{once:true})
+    socket.close(1000,'smoke complete')
+  }))
+  await page.close()
   assert.deepEqual(errors,[])
   console.log('PASS login, demo, review, job, progress, JSONL')
  }finally{await browser.close()}

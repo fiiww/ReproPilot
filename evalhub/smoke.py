@@ -12,7 +12,10 @@ from .store import Store
 
 root=Path(__file__).resolve().parent.parent
 key=secrets.token_urlsafe()
-env={k:v for k,v in os.environ.items() if not any(s in k.upper() for s in ("KEY","PASS","TOKEN","URL"))}
+allowed={"PATH","SYSTEMROOT","WINDIR","TEMP","TMP","LOCALAPPDATA","USERPROFILE","HOME",
+         "PLAYWRIGHT_BROWSERS_PATH","REPRO_PW","COMSPEC","PATHEXT"}
+env={k:v for k,v in os.environ.items() if k.upper() in allowed}
+env["NO_PROXY"]="127.0.0.1"
 env["RP_TEST_TOKEN"]=key
 if (root/"runs/browsers").exists(): env.setdefault("PLAYWRIGHT_BROWSERS_PATH",str(root/"runs/browsers"))
 pw=next(root.parent.glob("outputs/opensource_selection_*/sources/interview-guide/frontend/node_modules/.pnpm/node_modules/playwright"),None)
