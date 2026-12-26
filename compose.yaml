@@ -1,0 +1,32 @@
+services:
+  hub:
+    build:
+      context: .
+      dockerfile: Dockerfile.hub
+    ports: ["127.0.0.1:8765:8765"]
+    environment:
+      RP_KEYS: "${RP_KEYS:?provide project credentials}"
+      RP_DATABASE_URL: "postgresql+psycopg://hub:${RP_DB_PASSWORD:?use a random hex string}@db/hub"
+      RP_REDIS_URL: redis://cache:6379/0
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: "${RP_DB_PASSWORD:?required}"
+    volumes: ["data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U hub -d hub"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  cache:
+    image: redis:7-alpine
+    command: ["redis-server","--save","","--appendonly","no"]
+volumes:
+  data:

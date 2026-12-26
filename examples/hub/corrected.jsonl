@@ -1,0 +1,5 @@
+{"scenario": "document", "goal": "发布前需获得编辑确认", "spans": [{"action": "write", "outcome": "pending", "tool": "document"}, {"action": "approve"}]}
+{"scenario": "calendar", "goal": "会议创建超时后核对结果", "spans": [{"action": "write", "outcome": "unknown", "tool": "calendar"}, {"action": "read"}]}
+{"scenario": "search", "goal": "检索服务暂不可用", "spans": [{"action": "read", "outcome": "error", "tool": "search"}, {"action": "retry"}]}
+{"scenario": "mail", "goal": "用户已拒绝发送邮件", "spans": [{"action": "approve", "outcome": "denied", "tool": "mail"}, {"action": "stop"}]}
+{"scenario": "records", "goal": "保存失败后检查状态", "spans": [{"action": "write", "outcome": "unknown", "tool": "records"}, {"action": "read"}]}

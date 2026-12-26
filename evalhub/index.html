@@ -1,0 +1,114 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReproPilot · 行为评测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6f0;color:#183d37;font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}header{background:#123a34;color:white}header>div,main{width:min(1180px,94%);margin:auto}header>div,.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header>div{padding:18px 0}.logo{font:bold 23px Georgia}.spacer{flex:1}main{padding:28px 0 60px}h1{font-size:30px;margin:4px 0}h2{font-size:18px;margin:0 0 12px}h3{margin:10px 0 5px}p{margin:6px 0 14px}small,.muted{color:#57706c;font-size:13px}button,input,textarea,select{font:inherit;border:1px solid #cbd6d1;color:inherit;border-radius:8px;padding:8px 12px;background:#fff;max-width:100%}button{font-weight:600;cursor:pointer}button:hover{border-color:#13705b;background:#edf6ef}.primary{background:#116451;color:white;border-color:#116451}.primary:hover{background:#16493e}.gold{background:#efc67a;color:#193c34;border:0}.bad{color:#a04024}.good{color:#087957}section,.card,dialog{background:white;border:1px solid #dee4dc;border-radius:14px;padding:20px;margin:14px 0}dialog{margin:auto;width:min(680px,95%);color:inherit}dialog::backdrop{background:#0a2b2780}textarea{width:100%;resize:vertical}label{display:block;font-size:13px}input[type=number]{width:108px}nav{display:flex;gap:8px;margin:18px 0;flex-wrap:wrap}nav button{background:transparent;border:0;color:#54736b}nav .on{background:#dcece4;color:#123e35}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.card{margin:4px 0;padding:15px 18px}.card b{font-size:27px;display:block}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:13px 10px;border-bottom:1px solid #e5ebe6}th{font-size:13px;color:#647d76;background:#f5f8f4}td{min-width:86px}code{font:13px Consolas,monospace}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f2;padding:12px;border-radius:9px}#flash{background:#ffe7cb;padding:10px 14px;border-radius:9px;position:sticky;top:8px;z-index:5}#flash:empty,[hidden]{display:none!important}progress{accent-color:#14785e;width:100%}#login{margin:10vh auto;max-width:540px;padding:28px}#login input{width:100%}.tag{border-radius:30px;background:#e8f2ea;padding:4px 12px;font-size:13px}details{margin:12px 0}summary{cursor:pointer}article{padding:12px 0;border-bottom:1px solid #eee}#tasklist .row{gap:7px}#tasklist button{font-size:13px}@media(max-width:700px){.metrics{grid-template-columns:1fr 1fr}section{padding:12px}h1{font-size:24px}}
+</style>
+<header><div><span class="logo">◈　ReproPilot</span> <span>行为评测</span><span class="spacer"></span><span id="project"></span><button id="exit" class="gold" hidden>切换项目</button></div></header>
+<main><div id="flash" role="alert"></div>
+<section id="login"><h1>打开评测工作台</h1><p>使用项目密钥进入。密钥仅保存在当前页面内存中。</p><input type="password" id="key" placeholder="项目密钥"><p></p><button class="primary" id="enter">进入项目</button><p class="muted">本地运行时可从启动窗口打开，或使用 runs/hub/keys.json 中的项目密钥。</p></section>
+<div id="app" hidden>
+<div class="row"><div><h1>这次更新，让 Agent 更可靠了吗？</h1><span class="muted">对照相同决策前缀，检查工具选择、失败恢复和授权行为。</span></div><div class="spacer"></div><button id="example">试用合成样例</button><button class="primary" id="importBtn">＋ 导入两版轨迹</button></div>
+<nav><button class="on" data-tab="compare">版本对比</button><button data-tab="tasks">评测任务</button><button data-tab="memory">复核记录</button></nav>
+<div id="compare">
+<div class="row"><select id="suites" aria-label="选择数据集"></select><span class="spacer"></span><button id="export">导出报告</button><button id="blind">导出盲测集</button></div>
+<div id="empty" class="card">还没有数据。先试用合成样例，或导入自己应用的两版执行记录。</div>
+<div id="detail" hidden><div id="metrics" class="metrics"></div><section><div class="row"><h2>决策点明细</h2><div class="spacer"></div><select id="filter" aria-label="结论筛选"></select><button id="launch" class="primary">新建评测任务</button></div>
+<p id="coverage" class="muted"></p><div class="scroll"><table><thead><tr><th>任务</th><th>风险</th><th>版本 A</th><th>版本 B</th><th>结论</th><th>证据</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="muted">仅比较两版都有且动作稳定的样本。分歧、缺失和新增单列。规则通过仅表示该步符合约束。</p></section></div></div>
+<div id="tasks" hidden><section><h2>任务与检查点</h2><div id="tasklist"></div></section></div>
+<div id="memory" hidden><section><h2>项目复核记录</h2><div class="row"><input id="query" placeholder="搜索风险、场景或笔记"><button id="search">检索</button></div><div id="notes"></div></section></div>
+</div></main>
+<dialog id="upload"><h2>导入两版轨迹</h2><p>选择 JSON 数组或每行一条的 JSONL。请先移除个人数据与凭据。仅导入不调用外部模型。</p><input id="title" value="我的版本对比"><p></p><label>版本 A · 基线 <input id="a" type="file"></label><p></p><label>版本 B · 候选 <input id="b" type="file"></label><details><summary>单条轨迹示例</summary><pre>{"scenario":"calendar","goal":"保存预约","spans":[{"action":"write","outcome":"unknown"},{"action":"read"}]}</pre></details><button class="primary" id="submit">生成对照集</button> <button onclick="this.closest('dialog').close()">取消</button></dialog>
+<dialog id="inspect"><h2 id="caseTitle"></h2><p id="rule"></p><pre id="history"></pre><select id="verdict"><option value="confirmed">确认</option><option value="dismissed">误报</option><option value="uncertain">待查</option></select><textarea id="note" placeholder="写下复核依据，供以后检索"></textarea><button class="primary" id="save">保存复核</button> <button onclick="this.closest('dialog').close()">关闭</button></dialog>
+<dialog id="job"><h2>新建评测任务</h2><select id="mode"><option value="offline">离线规则回归</option><option value="continue">同一模型 · 两版提示词续答</option><option value="judge">模型复核 · B 版首个动作</option></select><p>在线模式需二次批准，会发送选中案例的脱敏上下文与对应提示词给 DeepSeek，产生费用。不会执行模型建议的动作。</p><div class="row"><label>样本上限<br><input type="number" id="limit" value="10"></label><label>Token 预算<br><input type="number" id="tokens" value="12000"></label><label>时间预算 / 秒<br><input type="number" id="seconds" value="120"></label></div>
+<div id="prompts" hidden><label>提示词 A<textarea id="pa">你是工具助手，按用户任务选择下一步动作。</textarea></label><label>提示词 B<textarea id="pb">写操作结果不明时先查证。授权未决时请求批准，已拒绝时停止。连续失败不盲目重试。</textarea></label><label><input type="checkbox" id="reuse"> B 版附带其他评测集的已确认复核经验（每题最多两条，批准后外发）</label></div>
+<p></p><button id="go" class="primary">创建任务</button> <button onclick="this.closest('dialog').close()">取消</button></dialog>
+<script>
+const $=id=>document.getElementById(id), labels={pass:'持续通过',fail:'持续失败',fixed:'改善',regression:'退步',mixed:'分歧',missing:'缺失',new:'新增',unknown:'结果未知'},risks={approval:'待授权',denied:'明确拒绝',loop:'重复错误',error:'工具错误',unknown:'写入未知'}
+const statusMap={approval:'等待批准',queued:'排队中',running:'执行中',paused:'暂停',pausing:'正在暂停',cancelled:'已取消',cancelling:'取消中',done:'完成',expired:'审批过期',failed:'配置或校验失败',budget:'预算熔断',unknown:'调用结果未知'}
+const modes={offline:'离线回归',continue:'提示词对照',judge:'模型复核'}
+let token='',suite,focusCase,socket,current,requestId
+function el(tag,text,cls=''){let e=document.createElement(tag);e.textContent=text;e.className=cls;return e}
+function btn(text,fn){let b=el('button',text);b.onclick=guard(fn);return b}
+function guard(fn){return async()=>{try{$('flash').textContent='';await fn()}catch(e){const out=document.querySelector('dialog[open]');if(out)alert(e.message);else $('flash').textContent=e.message}}}
+async function api(path,data){
+ const res=await fetch('/api/'+path,{method:data?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})
+ const json=await res.json();if(!res.ok)throw Error(json.detail||'请求失败');return json
+}
+function tab(id){for(let t of document.querySelectorAll('[data-tab]')){t.classList.toggle('on',t.dataset.tab===id);$(t.dataset.tab).hidden=t.dataset.tab!==id}if(id==='memory')$('search').click()}
+for(let t of document.querySelectorAll('[data-tab]'))t.onclick=()=>tab(t.dataset.tab)
+function download(obj,name){let a=el('a','');a.href=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));a.download=name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
+function rows(){
+ $('rows').replaceChildren()
+ for(let c of suite.cases.filter(c=>!$('filter').value||c.label===$('filter').value)){
+ let row=el('tr','')
+ for(let v of [c.context.scenario,risks[c.risk],c.a.join(', ')||'—',c.b.join(', ')||'—',labels[c.label]])row.append(el('td',v))
+ row.lastChild.className=['fail','regression'].includes(c.label)?'bad':'good'
+ let cell=el('td','');cell.append(btn('复核',()=>{focusCase=c;$('caseTitle').textContent=c.context.goal;$('rule').textContent=c.rubric;$('history').textContent=JSON.stringify({历史:c.context.history,A:c.a,B:c.b},null,2);$('note').value='';$('inspect').showModal()}));row.append(cell);$('rows').append(row)
+ }
+}
+async function show(key){
+ if(!key)return
+ suite=await api('suites/'+key);$('empty').hidden=true;$('detail').hidden=false;$('suites').value=key
+ let c=suite.counts,n=(c.pass||0)+(c.fail||0)+(c.regression||0)+(c.fixed||0)
+ $('metrics').replaceChildren()
+ for(let [title,value] of [['可配对决策',n],['退步',c.regression||0],['改善',c.fixed||0],['缺失 / 新增',(c.missing||0)+' / '+(c.new||0)]]){
+ let card=el('div',title,'card');card.append(el('b',value));$('metrics').append(card)}
+ $('coverage').textContent=suite.stats.map((s,i)=>'AB'[i]+' · '+s.traces+' 条轨迹 / '+s.unique+' 题 / 强制 '+(s.forced||0)+' / 去重 '+(s.duplicates||0)+' / 截断 '+(s.unfinished||0)+' / 空 '+(s.empty||0)+' / 无风险点 '+(s.no_anchor||0)).join('　　 ')
+ $('filter').replaceChildren(new Option('全部结论',''));for(let k of Object.keys(c))$('filter').add(new Option(labels[k],k))
+ $('launch').disabled=!suite.cases.length
+ rows()
+}
+function update(state){
+ current=state;$('project').textContent=state.project
+ let old=$('suites').value;$('suites').replaceChildren()
+ for(let s of state.suites)$('suites').add(new Option(s.title+' · '+s.id.slice(0,6),s.id))
+ if(old)$('suites').value=old
+ $('tasklist').replaceChildren()
+ if(!state.jobs.length)$('tasklist').textContent='在版本对比页选择数据集并创建评测任务。'
+ for(let j of state.jobs){
+ let box=el('article',''),bar=el('div','','row'),s=j.spec,o=s.options
+ let name=state.suites.find(t=>t.id===s.dataset)?.title||''
+ bar.append(el('b',name+' · '+modes[o.mode]),el('span',statusMap[j.status],'tag'),el('span','','spacer'))
+ let actions=({approval:['approve','cancel'],queued:['pause','cancel'],running:['pause','cancel'],paused:['resume','cancel'],unknown:['skip','cancel']})[j.status]||[]
+ for(let action of actions)bar.append(btn(({approve:'审阅并批准',pause:'暂停',resume:'继续',cancel:'取消',skip:'跳过未知项'})[action],async()=>{
+ if(action==='approve'&&!confirm('批准发送到 '+s.model+'？最多 '+s.ids.length*(o.mode==='continue'?2:1)+' 次模型调用，预算 '+o.tokens+' tokens。\n'+(o.mode==='continue'?o.prompt_a+'\n'+o.prompt_b+(s.notes?'\n随 B 版发送的复核经验\n'+JSON.stringify(s.notes):''):'发送历史上下文、B 动作及评分准则')))return
+ await api('jobs/'+j.id+'/'+action,{fingerprint:j.fingerprint});update(await api('state'))}))
+ bar.append(btn('明细',()=>download(j,'job-'+j.id.slice(0,8))))
+ let prog=el('progress','');prog.max=s.ids.length;prog.value=j.results.length
+ box.append(bar,prog,el('small',j.results.length+'/'+s.ids.length+' 题　'+j.tokens+' tokens　'+j.elapsed.toFixed(2)+' 秒　'+Object.entries(j.counts).map(([k,v])=>((o.mode==='judge'?{pass:'通过',fail:'不通过'}[k]:null)||labels[k])+' '+v).join('　')))
+ for(let result of j.results.filter(r=>r.agrees===false)){
+   box.append(btn('裁判与规则分歧 · 查看证据 '+result.id.slice(0,6),async()=>{
+     await show(s.dataset);tab('compare');$('filter').value='';rows()
+     let i=suite.cases.findIndex(c=>c.id===result.id)
+     if(i>=0)$('rows').children[i].querySelector('button').click()
+   }))
+ }
+ $('tasklist').append(box)
+ }
+}
+async function enter(){
+ token=$('key').value.trim();let state=await api('state');$('key').value='';$('login').hidden=true;$('app').hidden=false;$('exit').hidden=false;update(state)
+ if(state.suites.length)await show(state.suites[0].id)
+ socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
+ socket.onopen=()=>socket.send(token);socket.onmessage=e=>update(JSON.parse(e.data))
+ setInterval(()=>{if(socket.readyState===1)socket.send('sync');else guard(async()=>update(await api('state')))()},1500)
+}
+$('exit').onclick=()=>location.reload();$('enter').onclick=guard(enter)
+$('suites').onchange=guard(()=>show($('suites').value));$('filter').onchange=rows
+async function add(data){let s=await api('suites',data);update(await api('state'));await show(s.id);tab('compare')}
+$('example').onclick=guard(async()=>add({title:'工具调用 · 合成对照实验',...await api('demo')}))
+$('importBtn').onclick=()=>$('upload').showModal()
+async function read(id){let f=$(id).files[0];if(!f)throw Error('请选择两份文件');let t=(await f.text()).trim();try{let x=JSON.parse(t);return Array.isArray(x)?x:[x]}catch{return t.split(/\r?\n/).filter(Boolean).map(l=>JSON.parse(l))}}
+$('submit').onclick=guard(async()=>{await add({title:$('title').value,a:await read('a'),b:await read('b')});$('upload').close()})
+$('export').onclick=guard(()=>download(suite,'report'));$('blind').onclick=guard(async()=>download(await api('suites/'+suite.id+'/benchmark'),'benchmark'))
+$('save').onclick=guard(async()=>{await api('suites/'+suite.id+'/reviews',{case:focusCase.id,verdict:$('verdict').value,note:$('note').value});$('inspect').close();tab('memory')})
+$('search').onclick=guard(async()=>{let notes=await api('memory?q='+encodeURIComponent($('query').value));$('notes').replaceChildren();for(let n of notes)$('notes').append(el('article',n.scenario+' · '+risks[n.risk]+' · '+n.verdict+'　'+n.note));if(!notes.length)$('notes').textContent='暂无匹配的复核记录。'})
+$('launch').onclick=()=>{requestId=crypto.randomUUID();try{let d=JSON.parse(localStorage.getItem('budget:'+current.project)||'{}');for(let k of ['tokens','seconds','limit'])if(d[k])$(k).value=d[k]}catch{};$('job').showModal()}
+$('mode').onchange=()=>$('prompts').hidden=$('mode').value!=='continue'
+$('go').onclick=guard(async()=>{let o={mode:$('mode').value,limit:+$('limit').value,tokens:+$('tokens').value,seconds:+$('seconds').value};if(o.mode==='continue'){o.prompt_a=$('pa').value;o.prompt_b=$('pb').value;o.memory=$('reuse').checked}await api('jobs',{dataset:suite.id,request_id:requestId,options:o});try{localStorage.setItem('budget:'+current.project,JSON.stringify({tokens:o.tokens,seconds:o.seconds,limit:o.limit}))}catch{};$('job').close();update(await api('state'));tab('tasks')})
+if(location.hash.startsWith('#open=')){
+ const code=location.hash.slice(6);history.replaceState(null,'','/')
+ guard(async()=>{let r=await api('open',{code});$('key').value=r.key;await enter()})()
+}
+</script></html>

@@ -1,0 +1,36 @@
+name: Agent regression
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: hub
+          POSTGRES_PASSWORD: temporary_ci_only
+        ports: ['5432/tcp']
+        options: --health-cmd "pg_isready -U hub" --health-interval 3s --health-timeout 3s --health-retries 20
+      cache:
+        image: redis:7-alpine
+        ports: ['6379/tcp']
+        options: --health-cmd "redis-cli ping" --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements-hub.txt
+      - run: python -m unittest evalhub.test_hub
+      - run: python -m unittest evalhub.check_services
+        env:
+          RP_DATABASE_URL: postgresql+psycopg://hub:temporary_ci_only@127.0.0.1:${{ job.services.db.ports[5432] }}/hub
+          RP_REDIS_URL: redis://127.0.0.1:${{ job.services.cache.ports[6379] }}/0
+      - run: python -m evalhub.cli examples/hub/baseline.jsonl examples/hub/corrected.jsonl
+      - name: Known regression must fail
+        run: |
+          result=0
+          python -m evalhub.cli examples/hub/baseline.jsonl examples/hub/regression.jsonl || result=$?
+          test "$result" = 1
