@@ -5,7 +5,8 @@ from datetime import datetime
 from tempfile import mkdtemp
 from pathlib import Path
 from dataclasses import asdict
-from order_tools import CHANNELS,tools,ArtFlow,Archive
+import order_loop as loop
+from order_tools import CHANNELS,ArtFlow,Archive
 
 FIELDS={"batch":"第几团？例如「19团」。","ref":"外部单号是什么？可以直接粘贴。","channel":"来自网店还是直播？同号可能来自两个渠道。","qty":"原单是多少件？例如「2件」。"}
 EXAMPLES=["第19团网店单号 RP9ac80beb 3件，导入没反应，还要再导吗？",
@@ -40,6 +41,7 @@ def extract(text,waiting=None):
             if not (0 if k=="boxes" else 1)<=values[k]<=(1000 if k=="qty" else 999999999):
                 raise ValueError("请检查团号、数量或盒数，订单件数范围为 1 至 1000。")
     if len(values.get("ref",""))>60: raise ValueError("单号过长。")
+    if re.search("导入没|没反应|没回音|回执|超时|重试|再导|补导",text): values["receipt"]=True
     if re.search("余量|剩余量|可用量|余额不对",text): values["balance_question"]=True
     if re.search("库存|盒|占用|扣|释放",text): values["stock"]=True
     return values
@@ -59,11 +61,18 @@ def update(context,text):
 
 
 def investigate(t,c):
+    obs,steps={},[]
+    loop.collect(t,c,obs,steps,None,None)
+    return judge(t.label,c,obs,steps,[],0)
+
+
+def judge(source,c,obs,steps,calls,verified):
+    """Use captured tool results only. The planner cannot supply business facts."""
     batch,ref,channel,qty=(c[k] for k in ("batch","ref","channel","qty"))
-    rows=t.orders(batch,ref)
+    rows=obs["orders"]
     matched=[r for r in rows if r[1]==CHANNELS[channel]]
     evidence=[f"同商家该渠道查到 {len(matched)} 条同号记录。"]
-    actions=["查询订单"]
+    actions=[loop.LABELS[s["tool"]] for s in steps]
     if len(rows)>len(matched):
         evidence.append(f"另有 {len(rows)-len(matched)} 条其他渠道同号记录，分开核算。")
     issues=[]
@@ -72,26 +81,40 @@ def investigate(t,c):
     status={"EXPIRED":"已过期","CANCELLED":"已取消","REFUNDED":"已退款","DEPOSIT":"待付定金",
             "BALANCE":"待付尾款","PAID":"已付清","MAKING":"制作中","READY":"待发货",
             "SHIPPED":"已发货","DELIVERED":"已送达","RETURNING":"退货中","历史记录":"历史记录"}
-    check_stock=c.get("stock",False)
+    check_stock="stock" in obs
     for oid,_,n,b,state in matched:
         evidence.append(f"订单 #{oid} · 第{b}团 · {n} 件 · {status.get(state,'状态待核实')}")
         if state not in status: issues.append("订单状态未确认，请核对履约进度")
         ended=state in ("EXPIRED","CANCELLED","REFUNDED")
         if ended:
             issues.append(f"订单{status[state]}，先核实渠道收款和售后记录，不能视为仍在履约")
-        if b==batch and (ended or check_stock) and hasattr(t,"movement"):
-            actions.append(f"追查订单 #{oid} 的预占与释放")
-            held,released=t.movement(batch,oid)
+        if "movement" in obs:
+            held,released=obs["movement"]
             evidence.append(f"订单 #{oid} 流水累计预占 {held} 件，释放 {released} 件，净占 {held-released} 件。")
             if held==released==0: issues.append("缺少该订单的预占流水，不能判断是否释放")
             if held>n or released>held: issues.append("预占或释放流水超出预期，请复核操作历史")
             if ended and held!=released: issues.append("终止订单仍有净流水，请核对资源释放")
-            check_stock=True
+            if "booking" in obs:
+                active=obs["booking"]
+                evidence.append(f"单笔生效预订 {active} 件，流水净占 {held-released} 件。")
+                if active!=held-released or (ended and active):
+                    issues.append("单笔预订与流水或履约状态冲突，请核实资源释放")
         if b!=batch: issues.append(f"相同单号已在第{b}团，请核对归属")
         if n!=qty: issues.append(f"原单报 {qty} 件，记录 {n} 件，请确认原始数量")
+    if (not matched or len(matched)!=1 or matched[0][3]!=batch) and (c.get("stock") or c.get("balance_question")):
+        issues.append("订单归属未确认，暂停调查库存，请核实团号和渠道")
+    if "receipts" in obs:
+        receipts=obs["receipts"]
+        for i,(n,status,lost) in enumerate(receipts,1):
+            outcome={200:"受理",409:"冲突拒绝"}.get(status,"结果不明")
+            evidence.append(f"第 {i} 次导入 {n} 件：{outcome}"+("，回执丢失" if lost else ""))
+        if not receipts: issues.append("缺少回执证据，请核对原渠道记录")
+        if any(n==qty and status==409 for n,status,_ in receipts):
+            issues.append("提报数量的导入曾被拒绝，先核实原单，不要重复提交")
+    elif c.get("receipt"):
+        evidence.append("本次数据源未提供该请求回执，不能反推网络原因。")
     if check_stock:
-        actions.append("核对本团预订、流水和共享包装盒")
-        stock=t.stock(batch)
+        stock=obs["stock"]
         if stock is None:
             issues.append("本团包装盒数据缺失，暂时无法判断库存")
         else:
@@ -112,9 +135,13 @@ def investigate(t,c):
                 if c["boxes"]!=left and c["boxes"]!=s.page:
                     issues.append("反馈余量与账面不同，请核实页面和查询时间")
     else: stock=None
-    if c.get("balance_question") and not check_stock:
+    if obs.get("recheck"):
+        page,api=obs["recheck"]
+        evidence.append(f"历史复测记录：页面剩 {page} 盒，接口剩 {api} 盒。")
+        if page!=api: issues.append("复测时仍有差异，请交页面维护人员核对，暂不调整库存")
+    if c.get("balance_question") and not check_stock and matched and matched[0][3]==batch:
         issues.append("余量尚未核查，请补充「查库存」或选择模型核查后再处理")
-    return dict(source=t.label,time=datetime.now().isoformat(timespec="seconds"),case=c,
+    return dict(source=source,trace=loop.trace(obs,steps,calls,verified),time=datetime.now().isoformat(timespec="seconds"),case=c,
                 actions=actions,evidence=evidence,issues=issues,rows=rows,
                 stock=asdict(stock) if stock else None)
 
@@ -124,14 +151,28 @@ def render(r):
     subject=f"第{c['batch']}团 · {c['channel']} · {c['ref']} · 原单 {c['qty']} 件"
     title="暂停补导，需核实" if r["issues"] else "已有数量相符的记录，请勿重复导入"
     todo="\n".join("• "+x for x in r["issues"]) or "本次核对范围内未发现差异。"
-    scope="仅核对订单和团级包装盒" if len(r["actions"])>1 else "仅核对订单"
+    scope="仅核对订单和团级包装盒" if r["stock"] is not None else "仅核对订单"
     return (f"{r['source']}　{r['time']}\n{subject}\n\n{title}\n{todo}\n\n核对依据\n"+
             "\n".join(r["evidence"])+f"\n\n{scope}，不确认支付、发货或故障根因。未修改任何记录。")
 
 
-def run(c,live=False):
-    with tools(live) as session:
-        return investigate(session,c)
+def run(c,live=False,ask=None,notify=None):
+    source,obs,steps,calls,verified=loop.gather(c,live,ask,notify)
+    return judge(source,c,obs,steps,calls,verified)
+
+
+def explain(r):
+    trace=r.get("trace")
+    if not trace: return ""
+    roles={"forced":"必查","model":"模型选择","rule":"规则选择","fallback":"规则接管"}
+    lines=[f"{i}. {loop.LABELS[x['tool']]}（{roles[x['origin']]}） · {x['reason']}"
+           for i,x in enumerate(trace["steps"],1)]
+    if trace["calls"]:
+        tokens=sum(a["tokens"] or 0 for a in trace["calls"])
+        lines.append(f"模型请求 {len(trace['calls'])} 次，已确认 {tokens} tokens。")
+        if any(a["status"]!="ok" for a in trace["calls"]):
+            lines.append("模型返回无效或未确认，程序已接管，未重发。费用以服务商为准。")
+    return "\n".join(lines)
 
 
 def save(r):
@@ -176,6 +217,7 @@ def brief(r):
     status="暂停补导，交负责人核实" if r["issues"] else "已有相符记录，请勿重复导入"
     def items(lines):
         return "".join("<li>"+escape(x)+"</li>" for x in lines)
+    timeline=escape(explain(r)).replace("\n","<br>")
     return f"""<!doctype html><html lang="zh"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>订单调查 · {escape(c['ref'])}</title>
@@ -192,8 +234,17 @@ small,footer{{font-size:14px}}ul{{margin:10px 0 0;padding-left:20px}}li{{margin:
 </header><section class="next"><h2>需要确认的事项</h2>
 <ul>{items(r['issues'] or ['本次核查范围内未发现差异。'])}</ul></section>
 <section><h2>核对依据</h2><ul>{items(r['evidence'])}</ul></section>
-<footer>核查时间　{escape(r['time'])}<br>{escape(' → '.join(r['actions']))}<br>
+<section><h2>调查过程</h2>{timeline}</section><footer>核查时间　{escape(r['time'])}<br>{escape(' → '.join(r['actions']))}<br>
 结论限于上述记录。未核验外部支付和实际发货，未修改业务数据。此报告为保存时的快照，处理前请重新核查。</footer></main></html>"""
+
+
+def preflight(c):
+    """Orders-only stage for the original one-step benchmark, never eligible for review."""
+    source=Archive()
+    obs={"orders":source.orders(c["batch"],c["ref"])}
+    report=judge(source.label,c,obs,[dict(tool="orders",origin="forced",reason="旧版单步基线")],[],0)
+    report["preview"]=True
+    return report
 
 
 def followup(report, live, ask=None):
@@ -205,7 +256,7 @@ def followup(report, live, ask=None):
         raise ValueError("数据源已切换")
     matched=[row for row in report["rows"] if row[1]==CHANNELS[c["channel"]]]
     choices=["request_source","summarize"]
-    if not c.get("stock") and len(report["actions"])==1 and matched:
+    if report["stock"] is None and len(matched)==1 and matched[0][3]==c["batch"] and not c.get("stock"):
         choices.append("check_stock")
     flags={"balance_question":bool(c.get("balance_question")),"allowed":choices,"matches":len(matched),"other_channel":len(report["rows"])>len(matched),
            "same_batch":all(row[3]==c["batch"] for row in matched),
@@ -218,7 +269,7 @@ balance_question 为真且未查库存时选 check_stock 查库存；证据已�
     if type(result)!=dict or set(result)!={"action"} or result["action"] not in choices:
         raise ValueError("模型选择超出允许范围，已停止。")
     action=result["action"]
-    if action=="summarize" and (not matched or report["issues"]):
+    if action=="summarize" and (not matched or report["issues"] or report.get("preview")):
         raise ValueError("缺少证据，不能直接汇总。")
     if action=="check_stock":
         updated=run(dict(c,stock=True),live)

@@ -68,7 +68,7 @@ class TestInvestigation(unittest.TestCase):
             with self.assertRaises(ValueError): inv.propose("XYZ")
 
     def test_router(self):
-        r=inv.run(inv.extract(inv.EXAMPLES[0]))
+        r=inv.preflight(inv.extract(inv.EXAMPLES[0]))
         def ask(prompt,data):
             self.assertNotIn(r["case"]["ref"],str(data))
             self.assertIn("check_stock",data["allowed"])

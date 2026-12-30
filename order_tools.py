@@ -27,6 +27,15 @@ class Archive:
             raise LookupError("历史样例未覆盖该团号与单号组合，请选择示例或切换到本机教学库。")
         return [(i,c,q,batch,"历史记录") for i,c,q in rows]
 
+    def receipts(self,batch,channel):
+        # (requested quantity, HTTP status, lost reply), completed steps only.
+        return {(17,"网店"):[(2,200,True),(2,200,False)],
+                (19,"网店"):[(2,200,True),(2,200,False),(3,409,False)],
+                (20,"网店"):[(2,200,False)],(20,"直播"):[(2,200,False)]}.get((batch,channel),[])
+
+    def recheck(self,batch):
+        return (6,8) if batch==17 else None
+
     def stock(self,batch):
         # Last observations from ml2igde9, fz15k78m and su6golii respectively.
         return {17:Stock(2,2,2,1,10,2,2,6,8),19:Stock(2,2,2,1,10,2,2,8,8),
@@ -47,6 +56,11 @@ class ArtFlow:
         self.c.execute("""SELECT id,channel,qty,batch_id,state FROM flow_order
                          WHERE seller=%s AND ref=%s ORDER BY id""",(row[0],ref))
         return list(self.c.fetchall())
+
+    def booking(self,batch,oid):
+        self.c.execute("""SELECT COALESCE(SUM(qty),0) FROM studio_booking
+                          WHERE batch_id=%s AND buyer=%s AND active""",(batch,-oid))
+        return int(self.c.fetchone()[0])
 
     def movement(self,batch,oid):
         self.c.execute("""SELECT COALESCE(SUM(CASE WHEN delta>0 THEN delta ELSE 0 END),0),

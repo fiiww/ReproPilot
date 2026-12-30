@@ -45,6 +45,7 @@ def event(action, note=""):
 
 
 def create(report,live,path=DB):
+    if report.get("preview"): raise ValueError("单步评测不能用于审核")
     from order_tools import Archive,ArtFlow
     if report["source"]!=(ArtFlow if live else Archive).label:
         raise ValueError("来源已改变，请重新调查。")
@@ -85,6 +86,8 @@ def decide(key,revision,operation,note="",path=DB,query=inv.run):
         report=query(old["case"],bool(row["live"]))
         if report["source"]!=old["source"] or report["case"]!=old["case"]:
             raise ValueError("核查对象改变，停止处理。")
+        if old.get("trace",{}).get("calls"):
+            history.append(dict(event("此前调查轨迹"),trace=old["trace"]))
         if old.get("routing"):
             history.append(dict(event("此前的模型建议",old["routing"]["note"]),routing=old["routing"]))
         if signature(report)!=signature(old):

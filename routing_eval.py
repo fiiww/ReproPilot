@@ -39,6 +39,7 @@ def experiment(send,root):
     def flush():
         (root/"summary.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")
     target=inv.extract(inv.EXAMPLES[0])
+    target.pop("receipt",None)  # The archived extraction task scores identity fields only.
     draft,_=inv.propose(TEXT,ask=request)
     case,q=inv.update({},draft)
     correct=case==target and q is None
@@ -46,11 +47,12 @@ def experiment(send,root):
     flush()
     # Never execute an unverified model draft. Independent fixed scenarios follow.
     for c,expected in [(target,"request_source"),(inv.extract(STOCK),"check_stock")]:
-        before=inv.run(c)
+        before=inv.preflight(c)
         after=inv.followup(before,False,request)
         route=after["routing"]["action"]
         path=root/"review.sqlite"
-        ticket=queue.create(after,False,path)
+        verified=inv.run(after["case"]) if after.get("preview") else after
+        ticket=queue.create(verified,False,path)
         saved=queue.decide(ticket,1,"approve",path=path)
         ok=route==expected and saved["state"]==queue.HOLD
         if expected=="check_stock":

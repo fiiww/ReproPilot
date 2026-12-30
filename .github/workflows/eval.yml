@@ -23,6 +23,8 @@ jobs:
         with:
           python-version: '3.13'
       - run: pip install -r requirements-hub.txt
+      - run: python -m unittest test_operations test_investigation test_queue test_routing test_order_loop
+      - run: python order_loop_eval.py
       - run: python -m unittest evalhub.test_hub
       - run: python -m unittest evalhub.check_services
         env:

@@ -54,6 +54,7 @@ def build(parent,pool):
     label(samples,"试一试　")
     for title,s in zip(["导入没反应","同号不同渠道","包装盒对不上"],inv.EXAMPLES):
         button(samples,title,lambda x=s:reset(x))
+    button(samples,"复合反馈",lambda:reset(inv.EXAMPLES[2]+"，导入也没回音"))
     button(samples,"换一笔",reset)
     line=row()
     prompt=tk.StringVar()
@@ -66,12 +67,16 @@ def build(parent,pool):
     out.pack(fill="both",expand=True)
     footer=row()
 
-    def query(repeat=False):
+    def query(repeat=False,smart=False):
         if entry["state"]=="disabled": return
         previous=last[0] if repeat and last else None
         invalidate()
         if not repeat:
-            try: updated,q=inv.update(context,prompt.get())
+            try:
+                if not prompt.get().strip() and all(k in context for k in inv.FIELDS):
+                    updated,q=dict(context),None
+                else:
+                    updated,q=inv.update(context,prompt.get())
             except ValueError as e:
                 publish(str(e))
                 return
@@ -81,18 +86,33 @@ def build(parent,pool):
                 publish("已收到　"+" · ".join(str(context[k]) for k in inv.FIELDS if k in context)+"\n\n"+q)
                 entry.focus_set()
                 return
+        import queue
+        import model_client
+        ask=None
+        if smart:
+            if not model_client.configured_key():
+                publish("未配置模型，请用普通查询。")
+                return
+            if not messagebox.askyesno("确认模型辅助调查","只发送核查标记、工具名和已完成步骤，不发送具体订单信息。最多 2 次付费请求，仅在有多条可选路径时调用。失败后由规则接管，不自动重发。"):
+                publish("已取消付费调查，补充信息已保留。点击查询可免费调查。")
+                return
+            ask=model_client.ask
         for item in widgets: item.config(state="disabled")
+        progress=queue.Queue()
         publish("正在查询订单和相关证据…")
-        job=pool.submit(inv.run,dict(context),live.get())
+        job=pool.submit(inv.run,dict(context),live.get(),ask,progress.put)
         def done():
+            while not progress.empty():
+                status.config(text="正在调查　·　"+progress.get_nowait())
             if not job.done():
                 body.after(100,done)
                 return
             for item in widgets: item.config(state="normal")
             invalidate()
+            status.config(text="本机教学库 · 只读" if live.get() else "教学快照 · 非实时")
             try:
                 result=job.result()
-            except LookupError as e:
+            except (inv.loop.EvidenceChanged,LookupError) as e:
                 publish(str(e))
                 return
             except Exception:
@@ -104,7 +124,7 @@ def build(parent,pool):
             if previous:
                 same=all(result[k]==previous[k] for k in ("evidence","issues","rows","stock"))
                 msg=("复查与上次相同" if same else "复查发现变化，请按下方新证据核实")+"\n"+msg
-            publish(msg+"\n调查过程　"+" → ".join(result["actions"]))
+            publish(msg+"\n\n调查过程\n"+inv.explain(result))
             again.config(state="normal")
             route.config(state="normal")
             register.config(state="normal")
@@ -120,6 +140,7 @@ def build(parent,pool):
             return
         messagebox.showinfo("已保存至本机，未发送",str(path))
     button(line,"查询 / 补充",query)
+    button(line,"模型调查（计费）",lambda:query(smart=True))
     again=button(footer,"重新核查",lambda:query(True))
     export=button(footer,"保存交接说明和证据",write)
     def assist():
