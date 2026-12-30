@@ -74,7 +74,7 @@ def version(target,offline):
     return {name:hashlib.sha256((ROOT/name).read_bytes()).hexdigest() for name in files}
 
 
-def experiment(mode, offline=True, model=False, goal=GOAL, replay=None, policy=None, target="shop", repeats=2):
+def experiment(mode, offline=True, model=False, goal=GOAL, replay=None, policy=None, target="shop", repeats=2, skip_forced=False):
     if repeats not in (2,3,4): raise ValueError("invalid repeats")
     if mode=="renamed" and (offline or target=="artflow"): raise ValueError("requires shop/class browser")
     if model and not os.getenv("DEEPSEEK_API_KEY"):
@@ -89,7 +89,7 @@ def experiment(mode, offline=True, model=False, goal=GOAL, replay=None, policy=N
     (ROOT/"runs").mkdir(exist_ok=True)
     folder=Path(mkdtemp(prefix=mode+"-",dir=ROOT/"runs"))
     steps, usage, decisions = [], [], []
-    report=dict(model_id=os.getenv("DEEPSEEK_MODEL","deepseek-flash") if model else None,repeats=repeats,target=target,version=version(target,offline),mode=mode,offline=offline,model=model,goal=goal,steps=steps,tokens=usage,
+    report=dict(skip_forced=skip_forced,model_id=os.getenv("DEEPSEEK_MODEL","deepseek-flash") if model else None,repeats=repeats,target=target,version=version(target,offline),mode=mode,offline=offline,model=model,goal=goal,steps=steps,tokens=usage,
                 decisions=decisions,stop="budget",result="无法判定")
     def save():
         tmp=folder/"trace.tmp"
@@ -122,6 +122,8 @@ def experiment(mode, offline=True, model=False, goal=GOAL, replay=None, policy=N
                 action=policy(steps)
             elif replay is not None:
                 action=replay[i] if i<len(replay) else "finish"
+            elif model and skip_forced and len(legal)==1:
+                action=legal[0]
             elif model:
                 try:
                     action=decide(goal,steps,usage,units,repeats)
@@ -132,7 +134,8 @@ def experiment(mode, offline=True, model=False, goal=GOAL, replay=None, policy=N
                     continue
             else:
                 action=legal[0]
-            decisions.append(dict(action=action,allowed=legal))
+            origin="policy" if policy else "replay" if replay is not None else "model" if model and not (skip_forced and len(legal)==1) else "rule"
+            decisions.append(dict(action=action,allowed=legal,origin=origin))
             if action not in legal:
                 report["stop"]="blocked"
                 break
@@ -178,6 +181,7 @@ if __name__=="__main__":
     source=p.add_mutually_exclusive_group()
     source.add_argument("--model",action="store_true")
     source.add_argument("--replay",type=Path)
+    p.add_argument("--skip-forced",action="store_true",help="use rules for singleton action sets in model mode")
     p.add_argument("--goal")
     a=p.parse_args()
     plan=None
@@ -198,7 +202,7 @@ if __name__=="__main__":
         repeats=prev.get("repeats",2)
         a.goal=prev["goal"]
         plan=[x["action"] for x in prev["steps"]]
-    result,path=experiment(a.mode,not a.browser,a.model,a.goal or GOAL,plan,target=a.target,repeats=repeats)
+    result,path=experiment(a.mode,not a.browser,a.model,a.goal or GOAL,plan,target=a.target,repeats=repeats,skip_forced=a.skip_forced)
     if a.replay:
         if prev["stop"]!="finished" or result["stop"]!="finished" or prev["steps"]!=result["steps"] or prev["result"]!=result["result"]:
             print("replay diverged",path)

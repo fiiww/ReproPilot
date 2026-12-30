@@ -13,11 +13,15 @@ MODES={"正常":"normal","重复占用":"bug","首次响应丢失":"timeout","�
 
 def run():
     app=tk.Tk()
-    app.title("ReproPilot  /  回归实验室")
+    app.title("ReproPilot  /  订单核对与故障调查")
     app.geometry("850x695")
     from todo_ui import build
     tabs=ttk.Notebook(app)
     tabs.pack(fill="both",expand=True)
+    single=ttk.Frame(tabs)
+    tabs.add(single,text="  运营 · 订单调查  ")
+    ops=ttk.Frame(tabs)
+    tabs.add(ops,text="  运营 · 批量核对  ")
     tasks=ttk.Frame(tabs)
     previous=ttk.Frame(tabs)
     tabs.add(tasks,text="  任务管理 · TodoMVC  ")
@@ -173,6 +177,10 @@ def run():
     tools.pack(fill="x",pady=8)
     ttk.Button(tools,text="ArtFlow · 只读核对已有订单",command=reconcile).pack(side="left")
     ttk.Button(tools,text="ArtFlow · 从反馈复现故障",command=lambda:open_incident(app,pool)).pack(side="left",padx=8)
+    import investigation_ui
+    investigation_ui.build(single,pool)
+    import operations
+    operations.build(ops,pool)
     build(tasks,pool)
     app.mainloop()
     pool.shutdown(wait=False)

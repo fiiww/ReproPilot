@@ -20,7 +20,7 @@ async function run(){
   await field.waitFor()
   let n=0
   for await(const action of require('node:readline').createInterface({input:process.stdin})){
-   if(++n>14)throw Error('limit')
+   if(++n>15)throw Error('limit')
    const [op,key]=action.split(':')
    const item=()=>page.locator('.todo-list li').filter({has:page.getByText(titles[key],{exact:true})})
    if(op==='add'){
@@ -39,7 +39,7 @@ async function run(){
     if(process.argv[3]==='loss')await page.evaluate(()=>localStorage.setItem('react-todos','[]'))
    }else if(op==='reload'){
     await page.reload();await field.waitFor()
-   }else throw Error('invalid action')
+   }else if(op!=='inspect')throw Error('invalid action')
    const state=await page.evaluate(()=>({
      filter:document.querySelector('.filters .selected')?.textContent||'All',
      visible:Array.from(document.querySelectorAll('.todo-list li'),li=>[li.querySelector('label').innerText,li.querySelector('.toggle').checked]),

@@ -1,5 +1,7 @@
 """Standalone TodoMVC test harness. No ArtFlow services or database required."""
 import argparse
+import time
+import re
 import hashlib
 import json
 import os
@@ -101,7 +103,28 @@ def compare(expected,actual):
     return [name for name in ("saved","filter","visible") if expected[name]!=actual[name]]
 
 
-def run(actions,loss=False):
+def local_plan(goal):
+    """Intentionally narrow, with no model calls."""
+    if not goal.strip() or len(goal)>160 or not re.fullmatch(r"(?:请|帮我|检查|验证|测试|确认|一下|任务|待办|列表|[，。？、 ]|刷新|后|时|是否|会|还|仍|在|保留|消失|丢失|清理|清空|已完成|未完成|的|项|了|被|出现|有没有|没有|数据|其他|其它)+",goal) or len(re.findall("清[理空]",goal))!=1 or not re.search(r"清[理空](?:了)?已完成",goal):
+        raise ValueError("离线只支持清理已完成项并刷新，例如 "+GOAL)
+    return DEFAULT.copy()
+
+
+def check_cleanup(actions):
+    states=predict(actions)
+    if actions.count("clear")!=1:
+        raise ValueError("对照实验需要一次清理")
+    i=actions.index("clear")
+    if (states[i]["filter"]!="Completed" or actions[i+1:]!=["filter:All","reload"]
+            or not states[-1]["saved"]):
+        raise ValueError("需在已完成视图清理，随后查看全部并刷新")
+
+
+def run(actions,loss=False,*,ack="normal",source="replay",tokens=None,goal=""):
+    if ack not in ("normal","lost","blind"):
+        raise ValueError("未知回执模式")
+    if ack!="normal": check_cleanup(actions)
+    start=time.monotonic()
     expected=predict(actions)
     if loss and "clear" not in actions: raise ValueError("演练需要清理操作")
     prepare()
@@ -111,7 +134,7 @@ def run(actions,loss=False):
     if not (ROOT/"node_modules/playwright").exists():
         pw=next(ROOT.parent.glob("outputs/opensource_selection_*/sources/interview-guide/frontend/node_modules/.pnpm/node_modules/playwright"),None)
         if pw: env.setdefault("REPRO_PW",str(pw))
-    report=dict(injected=loss,steps=[],result="无法判定",reason="驱动未完成")
+    report=dict(source=source,goal=goal,tokens=tokens,ack=ack,events=[],injected=loss,steps=[],result="无法判定",reason="驱动未完成")
     (folder/"plan.json").write_text(json.dumps(actions),encoding="utf8")
     proc=subprocess.Popen(["node",str(ROOT/"todo.cjs"),str(CACHE),"loss" if loss else "normal"],env=env,cwd=folder,
                           stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8")
@@ -122,10 +145,24 @@ def run(actions,loss=False):
     threading.Thread(target=reader,daemon=True).start()
     try:
         for i,(op,state) in enumerate(zip(actions,expected),1):
-            print(op,file=proc.stdin,flush=True)
-            raw=inbox.get(timeout=22)
-            if not raw: raise RuntimeError("driver stopped")
-            actual=json.loads(raw)
+            def invoke(tool,hide):
+                event=dict(tool=tool,step=i,outcome="unknown")
+                report["events"].append(event)
+                print(tool,file=proc.stdin,flush=True)
+                raw=inbox.get(timeout=22)
+                if not raw: raise RuntimeError("driver stopped")
+                if hide: return None
+                obs=json.loads(raw)
+                event["outcome"]="ok"
+                return obs
+
+            actual=invoke(op,op=="clear" and ack!="normal")
+            if actual is None:
+                # Only the read-only probe can run until the state is reconciled.
+                actual=invoke("inspect",ack=="blind")
+                if actual is None:
+                    report.update(reason=f"第 {i} 步清理回执及复查均不可用，停止且不重写")
+                    break
             diff=compare(state,actual)
             report["steps"].append(dict(action=op,expected=state,actual=actual,diff=diff))
             if diff:
@@ -143,6 +180,13 @@ def run(actions,loss=False):
             proc.kill()
             proc.wait()
         proc.stdout.close()
+    events=report["events"]
+    completed=len(report["steps"])
+    report.update(seconds=round(time.monotonic()-start,3),planned=len(actions),
+                  confirmed=completed,probes=sum(e["tool"]=="inspect" for e in events),
+                  redundant=sum(x==y and x.startswith("filter:") for x,y in zip(actions,actions[1:completed])),
+                  path=[e["tool"] for e in events if e["tool"]!="inspect"]==actions and completed==len(actions),
+                  final=report["steps"][-1]["actual"] if completed==len(actions) else None)
     (folder/"trace.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")
     render(folder,report)
     return report,folder
@@ -156,11 +200,14 @@ def render(folder,r):
 <style>body{{margin:5vh auto;max-width:1100px;padding:20px;background:#f7f5ee;color:#173e37;font:16px/1.65 system-ui}}
 header{{padding:25px;background:#123f37;color:white;border-radius:15px}}table{{width:100%;background:white;border-collapse:collapse}}td,th{{padding:14px;text-align:left;border-bottom:1px solid #ddd}}.bad{{background:#ffe5cf}}a{{color:#146856}}</style>
 <header>REPROPILOT　/　TODOMVC　　 {source}<h1>{r['result']}</h1>{r['reason']}</header>
+<p>{escape(r['source'])} · {escape(r['goal'])} · 回执模式 {r['ack']} · 已核对 {r['confirmed']}/{r['planned']} 步 · 只读复查 {r['probes']} 次 · 执行 {r['seconds']} 秒</p>
+<p>轨迹完成度　{'完整' if r['path'] else '提前停止'}　｜　最终状态　{'已观测' if r['final'] is not None else '未抵达，不能推断'}　｜　规划 tokens {r['tokens'] if r['tokens'] is not None else '未记录'}</p>
 <p>筛选只改变可见范围。点击操作查看截图。✓ 已完成　○ 未完成</p>
 <table><tr><th>操作</th><th>筛选</th><th>页面可见</th><th>预期存储</th><th>实际存储</th></tr>"""
     for i,s in enumerate(r["steps"],1):
         a=s["actual"]
-        html+=f"""<tr class="{'bad' if s['diff'] else ''}"><td><a href="{i}.png">{i} · {s['action']}</a></td>
+        shot=max(j for j,e in enumerate(r["events"],1) if e["step"]==i)
+        html+=f"""<tr class="{'bad' if s['diff'] else ''}"><td><a href="{shot}.png">{i} · {s['action']}</a></td>
 <td>{escape(a['filter'])}</td><td>{names(a['visible'])}</td><td>{names(s['expected']['saved'])}</td><td>{names(a['saved'])}</td></tr>"""
     (folder/"report.html").write_text(html+'</table><p><a href="trace.json">完整轨迹</a>　<a href="plan.json">回放计划</a></p>',encoding="utf8")
 
@@ -169,14 +216,18 @@ if __name__=="__main__":
     p=argparse.ArgumentParser()
     source=p.add_mutually_exclusive_group()
     source.add_argument("--goal")
+    source.add_argument("--local")
+    p.add_argument("--ack",choices=["normal","lost","blind"],default="normal")
     source.add_argument("--replay",type=Path)
     p.add_argument("--loss",action="store_true")
     a=p.parse_args()
     actions=DEFAULT
-    if a.goal:
+    cost=0
+    if a.local is not None: actions=local_plan(a.local)
+    if a.goal is not None:
         actions,cost=design(a.goal)
         print(actions,cost,flush=True)
     if a.replay: actions=json.loads(a.replay.read_text(encoding="utf8"))
-    r,path=run(actions,a.loss)
+    r,path=run(actions,a.loss,ack=a.ack,source="model" if a.goal else "replay" if a.replay else "rules",tokens=cost,goal=a.goal or a.local or "")
     print(r["result"],r["reason"],path)
     raise SystemExit({"通过":0,"发现偏差":1,"无法判定":2}[r["result"]])

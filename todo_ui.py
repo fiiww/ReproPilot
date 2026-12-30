@@ -2,7 +2,8 @@
 import tkinter as tk
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
-from todo import DEFAULT,GOAL,design,run
+from todo import DEFAULT,GOAL,design,run,local_plan
+from cleanup import suite
 
 LABEL={"add":"新增","toggle":"切换完成状态","edit":"改名为 C","filter":"筛选","clear":"清理已完成","reload":"刷新页面"}
 
@@ -31,6 +32,7 @@ def build(tab,pool):
     footer.pack(fill="x",pady=8)
     plan=[]
     reports=[]
+    origin=["rules",0]
 
     def btn(frame,title,cmd):
         widget=tk.Button(frame,text=title,command=cmd,relief="flat",bg="#116953",fg="white",padx=12,pady=6)
@@ -38,12 +40,13 @@ def build(tab,pool):
         return widget
 
     def controls(busy):
-        for b in (sample,model,goal):
+        for b in (sample,model,goal,local):
             b.config(state="disabled" if busy else "normal")
-        for b,ok in [(execute,plan),(fault,"clear" in plan),(view,reports)]:
+        for b,ok in [(contrast,"clear" in plan),(execute,plan),(fault,"clear" in plan),(view,reports)]:
             b.config(state="normal" if ok and not busy else "disabled")
 
-    def show(actions,tokens):
+    def show(actions,tokens,source="rules"):
+        origin[:]=[source,tokens]
         plan[:]=actions
         steps=[]
         for i,action in enumerate(plan,1):
@@ -58,19 +61,31 @@ def build(tab,pool):
         goal.insert(0,GOAL)
         show(DEFAULT,0)
 
-    def start(planning=False,loss=False):
+    def offline():
+        try: show(local_plan(goal.get()),0)
+        except ValueError as exc: status.config(text=str(exc))
+
+    def start(planning=False,loss=False,compare=False):
         if planning:
             plan.clear()
             output.config(text="正在设计测试…")
         controls(True)
         status.config(text="生成计划中…" if planning else "正在逐步核对可见任务和持久化记录…")
-        job=pool.submit(design,goal.get()) if planning else pool.submit(run,list(plan),loss)
+        if planning: job=pool.submit(design,goal.get())
+        elif compare:
+            status.config(text="正在运行五组隔离对照，回执丢失时只读复查…")
+            job=pool.submit(suite,list(plan),goal.get(),*origin)
+        else: job=pool.submit(run,list(plan),loss,source=origin[0],tokens=origin[1],goal=goal.get())
         def done():
             if not job.done():
                 body.after(150,done)
                 return
             try:
-                if planning: show(*job.result())
+                if planning: show(*job.result(),source="model")
+                elif compare:
+                    ok,path=job.result()
+                    reports.append(path/"report.html")
+                    status.config(text="五组结果符合预期，打开报告查看证据" if ok else "存在差异，请打开报告复查")
                 else:
                     report,path=job.result()
                     reports.append(path/"report.html")
@@ -81,9 +96,11 @@ def build(tab,pool):
         done()
 
     sample=btn(bar,"加载清理样例",preset)
-    model=btn(bar,"按目标设计测试",lambda:start(True))
+    local=btn(bar,"离线解析清理目标",offline)
+    model=btn(bar,"模型规划（计费）",lambda:start(True))
     execute=btn(footer,"执行当前计划",start)
     fault=btn(footer,"演练数据丢失",lambda:start(loss=True))
+    contrast=btn(footer,"清理五组对照",lambda:start(compare=True))
     view=btn(footer,"打开最近报告",lambda:webbrowser.open(reports[-1].as_uri()))
     def invalidate(*args):
         plan.clear()
