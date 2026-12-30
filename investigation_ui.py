@@ -123,8 +123,8 @@ def build(parent,pool):
     again=button(footer,"重新核查",lambda:query(True))
     export=button(footer,"保存交接说明和证据",write)
     def assist():
-        import os
-        if not os.getenv("DEEPSEEK_API_KEY"):
+        from model_client import configured_key
+        if not configured_key():
             publish("没有配置模型密钥。可直接点击查询，离线解析不收费。")
             return
         text=prompt.get().strip()
@@ -157,11 +157,11 @@ def build(parent,pool):
         except ValueError as exc:
             messagebox.showwarning("未登记",str(exc))
     def choose():
-        import os
-        if not os.getenv("DEEPSEEK_API_KEY"):
+        from model_client import configured_key
+        if not configured_key():
             messagebox.showinfo("未配置模型","未发起调用，可继续本机审核。")
             return
-        if not last or not messagebox.askyesno("确认一次付费请求","向 DeepSeek 发送匹配数、差异数、是否跨渠道、数量和团号是否相符、库存核查标记和可选动作。不发送原文、单号或具体件数。可能追加一次只读库存查询。"):
+        if not last or not messagebox.askyesno("确认一次付费请求","向 DeepSeek 发送匹配数、差异数、余量疑点标记、是否跨渠道、数量和团号是否相符、库存核查标记和可选动作。不发送原文、单号或具体件数。可能追加一次只读库存查询。"):
             return
         for item in widgets: item.config(state="disabled")
         task=pool.submit(inv.followup,last[0],live.get())

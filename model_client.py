@@ -4,8 +4,22 @@ import os
 import urllib.request
 
 
-def ask(prompt,data):
+def configured_key():
     key=os.getenv("DEEPSEEK_API_KEY")
+    if key or os.name!="nt":
+        return key
+    # An already-open Windows desktop session can have an older environment.
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,"Environment") as env:
+            value,_=winreg.QueryValueEx(env,"DEEPSEEK_API_KEY")
+            return value if isinstance(value,str) else None
+    except OSError:
+        return None
+
+
+def ask(prompt,data):
+    key=configured_key()
     if not key: raise ValueError("需要 DEEPSEEK_API_KEY")
     payload=dict(model=os.getenv("DEEPSEEK_MODEL","deepseek-flash"),temperature=0,max_tokens=360,
         thinking={"type":"disabled"},response_format={"type":"json_object"},
