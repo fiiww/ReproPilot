@@ -80,24 +80,27 @@ def judge(source,c,obs,steps,calls,verified):
     elif len(matched)>1: issues.append("同渠道有多条记录，请负责人逐笔核对")
     status={"EXPIRED":"已过期","CANCELLED":"已取消","REFUNDED":"已退款","DEPOSIT":"待付定金",
             "BALANCE":"待付尾款","PAID":"已付清","MAKING":"制作中","READY":"待发货",
-            "SHIPPED":"已发货","DELIVERED":"已送达","RETURNING":"退货中","历史记录":"历史记录"}
+            "SHIPPED":"已发货","DELIVERED":"已送达","RETURNING":"退货中","RETURNED":"已退回","历史记录":"历史记录"}
     check_stock="stock" in obs
     for oid,_,n,b,state in matched:
         evidence.append(f"订单 #{oid} · 第{b}团 · {n} 件 · {status.get(state,'状态待核实')}")
         if state not in status: issues.append("订单状态未确认，请核对履约进度")
-        ended=state in ("EXPIRED","CANCELLED","REFUNDED")
+        ended=state in ("EXPIRED","CANCELLED","REFUNDED","RETURNED")
+        must_release=state in ("EXPIRED","CANCELLED")
         if ended:
             issues.append(f"订单{status[state]}，先核实渠道收款和售后记录，不能视为仍在履约")
         if "movement" in obs:
             held,released=obs["movement"]
             evidence.append(f"订单 #{oid} 流水累计预占 {held} 件，释放 {released} 件，净占 {held-released} 件。")
+            if state in ("REFUNDED","RETURNED") and held>released:
+                evidence.append("已生产后退款或退货可能保留已消耗资源，需结合生产记录判断。")
             if held==released==0: issues.append("缺少该订单的预占流水，不能判断是否释放")
             if held>n or released>held: issues.append("预占或释放流水超出预期，请复核操作历史")
-            if ended and held!=released: issues.append("终止订单仍有净流水，请核对资源释放")
+            if must_release and held!=released: issues.append("终止订单仍有净流水，请核对资源释放")
             if "booking" in obs:
                 active=obs["booking"]
                 evidence.append(f"单笔生效预订 {active} 件，流水净占 {held-released} 件。")
-                if active!=held-released or (ended and active):
+                if active!=held-released or (must_release and active):
                     issues.append("单笔预订与流水或履约状态冲突，请核实资源释放")
         if b!=batch: issues.append(f"相同单号已在第{b}团，请核对归属")
         if n!=qty: issues.append(f"原单报 {qty} 件，记录 {n} 件，请确认原始数量")

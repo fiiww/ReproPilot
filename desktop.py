@@ -18,6 +18,8 @@ def run():
     from todo_ui import build
     tabs=ttk.Notebook(app)
     tabs.pack(fill="both",expand=True)
+    shift=ttk.Frame(tabs)
+    tabs.add(shift,text="  运营 · 当班巡检  ")
     single=ttk.Frame(tabs)
     tabs.add(single,text="  运营 · 订单调查  ")
     ops=ttk.Frame(tabs)
@@ -177,6 +179,8 @@ def run():
     tools.pack(fill="x",pady=8)
     ttk.Button(tools,text="ArtFlow · 只读核对已有订单",command=reconcile).pack(side="left")
     ttk.Button(tools,text="ArtFlow · 从反馈复现故障",command=lambda:open_incident(app,pool)).pack(side="left",padx=8)
+    import patrol_ui
+    patrol_ui.build(shift,pool)
     import investigation_ui
     investigation_ui.build(single,pool)
     import operations

@@ -7,7 +7,7 @@ from order_tools import CHANNELS, tools
 LABELS = {"orders":"查询订单", "movement":"核对单笔预占与释放", "booking":"复核单笔有效预订",
           "stock":"核对本团预订、流水和共享包装盒", "receipts":"查导入回执",
           "recheck":"比对第二次页面与接口记录"}
-ENDED = {"EXPIRED","REFUNDED","CANCELLED"}
+ENDED = {"EXPIRED","REFUNDED","CANCELLED","RETURNED"}
 PROMPT = """你是只读订单调查员。只返回 JSON {"action":"本轮允许的工具名"}。
 每次只选一步。页面与接口冲突优先 recheck，其次件数争议优先 receipts，
 其次余量疑点优先 stock，其次导入回执问题优先 receipts。终止订单先 movement 再 booking。
